@@ -1,0 +1,37 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from typing import List, Optional
+from database import get_db
+import models
+import schemas
+
+router = APIRouter()
+
+
+@router.get("/", response_model=List[schemas.ProductOut])
+def list_products(merchant_id: Optional[int] = None, db: Session = Depends(get_db)):
+    query = db.query(models.Product)
+    if merchant_id is not None:
+        query = query.filter(models.Product.merchant_id == merchant_id)
+    return query.order_by(models.Product.id).all()
+
+
+@router.post("/", response_model=schemas.ProductOut, status_code=201)
+def create_product(product: schemas.ProductCreate, db: Session = Depends(get_db)):
+    merchant = db.query(models.Merchant).filter(models.Merchant.id == product.merchant_id).first()
+    if not merchant:
+        raise HTTPException(status_code=404, detail="Merchant not found")
+    db_product = models.Product(**product.model_dump())
+    db.add(db_product)
+    db.commit()
+    db.refresh(db_product)
+    return db_product
+
+
+@router.delete("/{product_id}", status_code=204)
+def delete_product(product_id: int, db: Session = Depends(get_db)):
+    product = db.query(models.Product).filter(models.Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    db.delete(product)
+    db.commit()
