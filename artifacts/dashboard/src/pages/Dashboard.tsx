@@ -305,7 +305,7 @@ function TestTab() {
     setSending(false);
   };
 
-  const quickMessages = ["hi", "products", "order rice", "buy milk", "help"];
+  const quickMessages = ["hi", "products", "order rice", "order 2 rice", "add dal", "cart", "checkout", "clear cart", "help"];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
