@@ -2,7 +2,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database import Base, engine
-from routes import webhook, merchants, products, orders
+from routes import webhook, merchants, products, orders, admin
 
 app = FastAPI(
     title="WhatsApp Ordering Agent API",
@@ -25,6 +25,7 @@ app.include_router(webhook.router, prefix="/api", tags=["webhook"])
 app.include_router(merchants.router, prefix="/api/merchants", tags=["merchants"])
 app.include_router(products.router, prefix="/api/products", tags=["products"])
 app.include_router(orders.router, prefix="/api/orders", tags=["orders"])
+app.include_router(admin.router, prefix="/api", tags=["admin"])
 
 
 @app.get("/api/healthz", tags=["health"])
