@@ -258,10 +258,32 @@ ADMIN_HTML = """<!DOCTYPE html>
     label.textContent = input.files.length ? '📎 ' + input.files[0].name : '';
   }
 
-  function stockBadge(stock) {
-    if (stock > 5)  return `<span class="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">${stock}</span>`;
-    if (stock > 0)  return `<span class="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700">${stock} low</span>`;
-    return `<span class="px-2 py-0.5 rounded-full text-xs font-medium badge-oos">Out of stock</span>`;
+  function stockColor(stock) {
+    if (stock > 5) return 'border-emerald-300 bg-emerald-50 text-emerald-800';
+    if (stock > 0) return 'border-amber-300 bg-amber-50 text-amber-800';
+    return 'border-red-300 bg-red-50 text-red-700';
+  }
+
+  function stockControl(id, stock) {
+    return `
+      <div class="flex items-center justify-center gap-1" id="stock-ctrl-${id}">
+        <button onclick="adjustStock(${id}, -1)"
+          class="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-red-50 hover:border-red-300 text-gray-600 hover:text-red-600 text-base font-bold flex items-center justify-center transition select-none"
+          title="Decrease by 1">−</button>
+        <input
+          id="stock-input-${id}"
+          type="number"
+          min="0"
+          value="${stock}"
+          onchange="setStock(${id}, this)"
+          onkeydown="if(event.key==='Enter') this.blur()"
+          class="w-14 text-center text-sm font-semibold border rounded-lg px-1 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-400 ${stockColor(stock)}"
+          title="Type a value and press Enter or click away to set"
+        />
+        <button onclick="adjustStock(${id}, +1)"
+          class="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-gray-600 hover:text-emerald-600 text-base font-bold flex items-center justify-center transition select-none"
+          title="Increase by 1">+</button>
+      </div>`;
   }
 
   // ── Data loaders ───────────────────────────────────────────────────────
@@ -340,12 +362,12 @@ ADMIN_HTML = """<!DOCTYPE html>
     }
 
     tbody.innerHTML = _products.map(p => `
-      <tr class="table-row border-b border-slate-50 last:border-0">
+      <tr class="table-row border-b border-slate-50 last:border-0" id="row-${p.id}">
         <td class="px-5 py-3 text-xs text-slate-400 font-mono">#${p.id}</td>
         <td class="px-5 py-3 font-medium text-gray-800">${p.name}</td>
         <td class="px-5 py-3 text-xs text-slate-500">${merchantMap[p.merchant_id] || p.merchant_id}</td>
         <td class="px-5 py-3 text-right font-medium text-gray-700">₹${parseFloat(p.price).toFixed(2)}</td>
-        <td class="px-5 py-3 text-center">${stockBadge(p.stock)}</td>
+        <td class="px-4 py-2.5 text-center">${stockControl(p.id, p.stock)}</td>
         <td class="px-5 py-3 text-center">
           <button onclick="deleteProduct(${p.id}, '${p.name.replace(/'/g, "\\'")}')"
             class="text-xs text-red-400 hover:text-red-600 border border-red-100 hover:border-red-300 px-3 py-1.5 rounded-lg transition">
@@ -413,6 +435,55 @@ ADMIN_HTML = """<!DOCTYPE html>
     } catch(e) {
       toast('Error: ' + e.message, false);
     }
+  }
+
+  // ── Stock adjustment ────────────────────────────────────────────────────
+
+  async function adjustStock(id, delta) {
+    const input = document.getElementById('stock-input-' + id);
+    if (!input) return;
+    try {
+      const res = await api('/products/' + id + '/stock?delta=' + delta, { method: 'PATCH' });
+      updateStockUI(id, res.stock);
+    } catch(e) {
+      toast('Stock update failed: ' + e.message, false);
+    }
+  }
+
+  async function setStock(id, inputEl) {
+    const val = parseInt(inputEl.value);
+    if (isNaN(val) || val < 0) {
+      toast('Stock must be a non-negative number.', false);
+      inputEl.value = inputEl.dataset.prev ?? 0;
+      return;
+    }
+    try {
+      const res = await api('/products/' + id + '/stock?value=' + val, { method: 'PATCH' });
+      updateStockUI(id, res.stock);
+      toast('Stock set to ' + res.stock + ' for "' + res.name + '"');
+    } catch(e) {
+      toast('Stock update failed: ' + e.message, false);
+    }
+  }
+
+  function updateStockUI(id, newStock) {
+    const input = document.getElementById('stock-input-' + id);
+    if (!input) return;
+    input.value = newStock;
+    input.dataset.prev = newStock;
+    // Re-apply color classes
+    const allColors = ['border-emerald-300','bg-emerald-50','text-emerald-800',
+                       'border-amber-300','bg-amber-50','text-amber-800',
+                       'border-red-300','bg-red-50','text-red-700'];
+    allColors.forEach(c => input.classList.remove(c));
+    stockColor(newStock).split(' ').forEach(c => input.classList.add(c));
+    // Flash the row green briefly
+    const row = document.getElementById('row-' + id);
+    if (row) {
+      row.style.background = '#f0fdf4';
+      setTimeout(() => { row.style.background = ''; }, 800);
+    }
+    // Update the product count in merchant table (re-render not needed, count unchanged)
   }
 
   // ── Delete product ──────────────────────────────────────────────────────

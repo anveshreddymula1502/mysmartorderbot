@@ -30,6 +30,28 @@ def create_product(product: schemas.ProductCreate, db: Session = Depends(get_db)
     return db_product
 
 
+@router.patch("/{product_id}/stock")
+def adjust_stock(
+    product_id: int,
+    delta: Optional[int] = None,
+    value: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    product = db.query(models.Product).filter(models.Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    if delta is not None:
+        product.stock = max(0, product.stock + delta)
+    elif value is not None:
+        if value < 0:
+            raise HTTPException(status_code=400, detail="Stock cannot be negative.")
+        product.stock = value
+    else:
+        raise HTTPException(status_code=400, detail="Provide either 'delta' or 'value' query param.")
+    db.commit()
+    return {"id": product_id, "name": product.name, "stock": product.stock}
+
+
 @router.delete("/{product_id}", status_code=204)
 def delete_product(product_id: int, db: Session = Depends(get_db)):
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
