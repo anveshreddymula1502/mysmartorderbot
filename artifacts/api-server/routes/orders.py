@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Body
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from database import get_db
@@ -9,7 +9,7 @@ router = APIRouter()
 
 
 @router.get("/", response_model=List[schemas.OrderOut])
-def list_orders(merchant_id: Optional[int] = None, db: Session = Depends(get_db)):
+def list_orders(merchant_id: Optional[str] = None, db: Session = Depends(get_db)):
     query = db.query(models.Order)
     if merchant_id is not None:
         query = query.filter(models.Order.merchant_id == merchant_id)
@@ -42,7 +42,7 @@ def update_order_status(
                     )
                 product.stock -= item["qty"]
 
-    # If reverting from paid back to pending/failed, restore stock
+    # Restore stock if reverting from paid
     if old_status == "paid" and status != "paid":
         for item in order.items:
             product = db.query(models.Product).filter(

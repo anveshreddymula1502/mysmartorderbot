@@ -2,8 +2,13 @@ import { useState, useEffect, useRef } from "react";
 
 const API = "/api";
 
-type Merchant = { id: number; merchant_name: string; upi_id: string; phone: string; phone_number_id?: string };
-type Product = { id: number; name: string; price: number; stock: number; merchant_id: number };
+type Merchant = {
+  phone_number_id: string;
+  business_name: string;
+  upi_vpa: string;
+  whatsapp_business_account_id?: string;
+};
+type Product = { id: number; name: string; price: number; stock: number; merchant_id: string };
 type Order = {
   id: number;
   order_id: string;
@@ -11,10 +16,9 @@ type Order = {
   items: { name: string; price: number; qty: number }[];
   total_amount: number;
   payment_status: string;
-  merchant_id: number;
+  merchant_id: string;
   created_at: string;
 };
-
 type ChatMessage = { from: "customer" | "agent"; text: string; time: string };
 
 function now() {
@@ -36,7 +40,12 @@ async function apiFetch(path: string, opts?: RequestInit) {
 function SetupTab() {
   const [merchants, setMerchants] = useState<Merchant[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [mForm, setMForm] = useState({ merchant_name: "", upi_id: "", phone: "", phone_number_id: "" });
+  const [mForm, setMForm] = useState({
+    phone_number_id: "",
+    business_name: "",
+    upi_vpa: "",
+    whatsapp_business_account_id: "",
+  });
   const [pForm, setPForm] = useState({ name: "", price: "", stock: "", merchant_id: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -54,7 +63,7 @@ function SetupTab() {
     setBusy(true); setError("");
     try {
       await apiFetch("/merchants/", { method: "POST", body: JSON.stringify(mForm) });
-      setMForm({ merchant_name: "", upi_id: "", phone: "", phone_number_id: "" });
+      setMForm({ phone_number_id: "", business_name: "", upi_vpa: "", whatsapp_business_account_id: "" });
       await load();
     } catch (err: any) { setError(err.message); }
     setBusy(false);
@@ -66,7 +75,11 @@ function SetupTab() {
     try {
       await apiFetch("/products/", {
         method: "POST",
-        body: JSON.stringify({ ...pForm, price: parseFloat(pForm.price), stock: parseInt(pForm.stock), merchant_id: parseInt(pForm.merchant_id) }),
+        body: JSON.stringify({
+          ...pForm,
+          price: parseFloat(pForm.price),
+          stock: parseInt(pForm.stock),
+        }),
       });
       setPForm({ name: "", price: "", stock: "", merchant_id: "" });
       await load();
@@ -74,8 +87,8 @@ function SetupTab() {
     setBusy(false);
   };
 
-  const delMerchant = async (id: number) => {
-    await apiFetch(`/merchants/${id}`, { method: "DELETE" });
+  const delMerchant = async (phoneNumberId: string) => {
+    await apiFetch(`/merchants/${phoneNumberId}`, { method: "DELETE" });
     await load();
   };
 
@@ -95,44 +108,40 @@ function SetupTab() {
           </div>
           <form onSubmit={addMerchant} className="p-5 space-y-3 border-b border-gray-100">
             <div className="grid grid-cols-1 gap-3">
-              <input
-                className="input-field"
-                placeholder="Business name (e.g. Sharma Kirana)"
-                value={mForm.merchant_name}
-                onChange={e => setMForm(f => ({ ...f, merchant_name: e.target.value }))}
-                required
-              />
-              <input
-                className="input-field"
-                placeholder="UPI ID (e.g. sharma@upi)"
-                value={mForm.upi_id}
-                onChange={e => setMForm(f => ({ ...f, upi_id: e.target.value }))}
-                required
-              />
-              <input
-                className="input-field"
-                placeholder="WhatsApp phone number (e.g. 919876543210)"
-                value={mForm.phone}
-                onChange={e => setMForm(f => ({ ...f, phone: e.target.value }))}
-                required
-              />
               <div>
                 <input
                   className="input-field"
-                  placeholder="Meta Phone Number ID (from WhatsApp Developer Console)"
+                  placeholder="Meta Phone Number ID (e.g. 1132741096588272)"
                   value={mForm.phone_number_id}
                   onChange={e => setMForm(f => ({ ...f, phone_number_id: e.target.value }))}
+                  required
                 />
                 <p className="text-xs text-gray-400 mt-1 ml-1">
-                  Found in Meta Developers → WhatsApp → API Setup → Phone Number ID. Required for live webhook routing.
+                  Meta Developers → WhatsApp → API Setup → Phone Number ID
                 </p>
               </div>
+              <input
+                className="input-field"
+                placeholder="Business name (e.g. Zara Boutique)"
+                value={mForm.business_name}
+                onChange={e => setMForm(f => ({ ...f, business_name: e.target.value }))}
+                required
+              />
+              <input
+                className="input-field"
+                placeholder="UPI VPA (e.g. business@okhdfcbank)"
+                value={mForm.upi_vpa}
+                onChange={e => setMForm(f => ({ ...f, upi_vpa: e.target.value }))}
+                required
+              />
+              <input
+                className="input-field"
+                placeholder="WhatsApp Business Account ID (optional)"
+                value={mForm.whatsapp_business_account_id}
+                onChange={e => setMForm(f => ({ ...f, whatsapp_business_account_id: e.target.value }))}
+              />
             </div>
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full btn-primary"
-            >
+            <button type="submit" disabled={busy} className="w-full btn-primary">
               {busy ? "Adding..." : "+ Add Merchant"}
             </button>
           </form>
@@ -141,25 +150,24 @@ function SetupTab() {
               <p className="text-center text-gray-400 text-sm py-6">No merchants yet. Add one above.</p>
             )}
             {merchants.map(m => (
-              <div key={m.id} className="flex items-center justify-between px-5 py-3 hover:bg-gray-50">
+              <div key={m.phone_number_id} className="flex items-start justify-between px-5 py-3 hover:bg-gray-50">
                 <div className="min-w-0 flex-1 mr-3">
-                  <p className="font-medium text-gray-800 text-sm">{m.merchant_name}</p>
-                  <p className="text-xs text-gray-400">{m.upi_id} · +{m.phone}</p>
-                  {m.phone_number_id ? (
-                    <span className="inline-flex items-center gap-1 mt-1 text-xs bg-emerald-50 text-emerald-700 border border-emerald-100 px-2 py-0.5 rounded-full">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                  <p className="font-medium text-gray-800 text-sm">{m.business_name}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">{m.upi_vpa}</p>
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    <span className="inline-flex items-center gap-1 text-xs bg-emerald-50 text-emerald-700 border border-emerald-100 px-2 py-0.5 rounded-full font-mono">
                       ID: {m.phone_number_id}
                     </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 mt-1 text-xs bg-amber-50 text-amber-600 border border-amber-100 px-2 py-0.5 rounded-full">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
-                      No Phone Number ID — live webhook won't route here
-                    </span>
-                  )}
+                    {m.whatsapp_business_account_id && (
+                      <span className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-600 border border-blue-100 px-2 py-0.5 rounded-full font-mono">
+                        WABA: {m.whatsapp_business_account_id}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <button
-                  onClick={() => delMerchant(m.id)}
-                  className="text-red-400 hover:text-red-600 text-xs px-2 py-1 rounded hover:bg-red-50 transition-colors"
+                  onClick={() => delMerchant(m.phone_number_id)}
+                  className="text-red-400 hover:text-red-600 text-xs px-2 py-1 rounded hover:bg-red-50 transition-colors flex-shrink-0"
                 >
                   Remove
                 </button>
@@ -178,7 +186,9 @@ function SetupTab() {
           </div>
           <form onSubmit={addProduct} className="p-5 space-y-3 border-b border-gray-100">
             {merchants.length === 0 ? (
-              <p className="text-xs text-amber-600 bg-amber-50 px-3 py-2 rounded-lg">Add a merchant first before adding products.</p>
+              <p className="text-xs text-amber-600 bg-amber-50 px-3 py-2 rounded-lg">
+                Add a merchant first before adding products.
+              </p>
             ) : (
               <>
                 <select
@@ -189,12 +199,12 @@ function SetupTab() {
                 >
                   <option value="">Select merchant</option>
                   {merchants.map(m => (
-                    <option key={m.id} value={m.id}>{m.merchant_name}</option>
+                    <option key={m.phone_number_id} value={m.phone_number_id}>{m.business_name}</option>
                   ))}
                 </select>
                 <input
                   className="input-field"
-                  placeholder="Product name (e.g. Basmati Rice 1kg)"
+                  placeholder="Product name (e.g. Premium Silk Saree)"
                   value={pForm.name}
                   onChange={e => setPForm(f => ({ ...f, name: e.target.value }))}
                   required
@@ -231,13 +241,13 @@ function SetupTab() {
               <p className="text-center text-gray-400 text-sm py-6">No products yet.</p>
             )}
             {products.map(p => {
-              const merchant = merchants.find(m => m.id === p.merchant_id);
+              const merchant = merchants.find(m => m.phone_number_id === p.merchant_id);
               return (
                 <div key={p.id} className="flex items-center justify-between px-5 py-3 hover:bg-gray-50">
                   <div>
                     <p className="font-medium text-gray-800 text-sm">{p.name}</p>
                     <p className="text-xs text-gray-400">
-                      Rs.{p.price.toFixed(2)} · Stock: {p.stock} · {merchant?.merchant_name ?? "?"}
+                      Rs.{Number(p.price).toFixed(2)} · Stock: {p.stock} · {merchant?.business_name ?? "?"}
                     </p>
                   </div>
                   <button
@@ -262,11 +272,11 @@ function SetupTab() {
   );
 }
 
-// ─── Test Tab (WhatsApp Simulator) ─────────────────────────────────────────────
+// ─── Test Tab ──────────────────────────────────────────────────────────────────
 
 function TestTab() {
   const [merchants, setMerchants] = useState<Merchant[]>([]);
-  const [selectedMerchant, setSelectedMerchant] = useState<number | "">("");
+  const [selectedMerchant, setSelectedMerchant] = useState<string>("");
   const [fromPhone, setFromPhone] = useState("919876543210");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -305,13 +315,12 @@ function TestTab() {
       payload = {
         message: input.trim(),
         from_phone: fromPhone,
-        merchant_id: selectedMerchant,
+        phone_number_id: selectedMerchant,
       };
     }
 
     setSending(true);
-    const customerMsg: ChatMessage = { from: "customer", text: displayText, time: now() };
-    setMessages(prev => [...prev, customerMsg]);
+    setMessages(prev => [...prev, { from: "customer", text: displayText, time: now() }]);
     setInput("");
 
     try {
@@ -319,7 +328,11 @@ function TestTab() {
       if (res?.reply) {
         setMessages(prev => [...prev, { from: "agent", text: res.reply, time: now() }]);
       } else {
-        setMessages(prev => [...prev, { from: "agent", text: `[Status: ${res?.status ?? "unknown"}]`, time: now() }]);
+        setMessages(prev => [...prev, {
+          from: "agent",
+          text: `[${res?.status ?? "unknown"}] ${res?.detail ?? ""}`,
+          time: now(),
+        }]);
       }
     } catch (err: any) {
       setMessages(prev => [...prev, { from: "agent", text: `Error: ${err.message}`, time: now() }]);
@@ -327,11 +340,11 @@ function TestTab() {
     setSending(false);
   };
 
-  const quickMessages = ["hi", "products", "order rice", "order 2 rice", "add dal", "cart", "checkout", "clear cart", "help"];
+  const activeMerchant = merchants.find(m => m.phone_number_id === selectedMerchant);
+  const quickMessages = ["hi", "products", "order saree", "order 2 bag", "cart", "checkout", "clear cart", "help"];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-      {/* Config panel */}
       <div className="lg:col-span-2 space-y-4">
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
           <h3 className="font-semibold text-gray-700 text-sm">Simulation Settings</h3>
@@ -346,13 +359,20 @@ function TestTab() {
               <select
                 className="input-field"
                 value={selectedMerchant}
-                onChange={e => setSelectedMerchant(Number(e.target.value))}
+                onChange={e => setSelectedMerchant(e.target.value)}
               >
                 <option value="">Select a merchant</option>
                 {merchants.map(m => (
-                  <option key={m.id} value={m.id}>{m.merchant_name}</option>
+                  <option key={m.phone_number_id} value={m.phone_number_id}>
+                    {m.business_name}
+                  </option>
                 ))}
               </select>
+            )}
+            {activeMerchant && (
+              <p className="text-xs text-gray-400 mt-1.5 ml-1 font-mono">
+                ID: {activeMerchant.phone_number_id} · UPI: {activeMerchant.upi_vpa}
+              </p>
             )}
           </div>
 
@@ -374,7 +394,9 @@ function TestTab() {
               onChange={e => setRawPayload(e.target.checked)}
               className="rounded"
             />
-            <label htmlFor="raw" className="text-xs text-gray-600">Send raw JSON (Meta webhook format)</label>
+            <label htmlFor="raw" className="text-xs text-gray-600">
+              Send raw JSON (Meta webhook format)
+            </label>
           </div>
 
           {rawPayload && (
@@ -404,29 +426,32 @@ function TestTab() {
         </div>
 
         <div className="bg-blue-50 border border-blue-100 rounded-xl p-4">
-          <p className="text-xs font-semibold text-blue-700 mb-1">Verify Token</p>
+          <p className="text-xs font-semibold text-blue-700 mb-1">Webhook Verify Token</p>
           <code className="text-xs text-blue-600 font-mono break-all">whatsapp_agent_token</code>
-          <p className="text-xs text-blue-500 mt-2">Use this when setting up the Meta webhook in the WhatsApp Business dashboard.</p>
+          <p className="text-xs text-blue-500 mt-2">
+            Set this in Meta Developers → WhatsApp → Configuration → Webhook.
+          </p>
         </div>
       </div>
 
-      {/* WhatsApp chat simulator */}
+      {/* WhatsApp simulator */}
       <div className="lg:col-span-3">
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden flex flex-col" style={{ height: "580px" }}>
-          {/* Chat header */}
+        <div
+          className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden flex flex-col"
+          style={{ height: "580px" }}
+        >
           <div className="bg-emerald-600 px-4 py-3 flex items-center gap-3">
             <div className="w-9 h-9 rounded-full bg-emerald-400 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
-              {merchants.find(m => m.id === selectedMerchant)?.merchant_name?.[0] ?? "?"}
+              {activeMerchant?.business_name?.[0] ?? "?"}
             </div>
             <div>
               <p className="text-white font-semibold text-sm leading-tight">
-                {merchants.find(m => m.id === selectedMerchant)?.merchant_name ?? "Select a merchant"}
+                {activeMerchant?.business_name ?? "Select a merchant"}
               </p>
               <p className="text-emerald-200 text-xs">WhatsApp Business</p>
             </div>
           </div>
 
-          {/* Chat wallpaper + messages */}
           <div
             ref={chatRef}
             className="flex-1 overflow-y-auto px-4 py-4 space-y-3"
@@ -460,7 +485,6 @@ function TestTab() {
                   >
                     {msg.text}
                   </pre>
-                  {/* UPI link detection */}
                   {msg.from === "agent" && msg.text.includes("upi://") && (() => {
                     const match = msg.text.match(/upi:\/\/[^\s\n)]+/);
                     if (!match) return null;
@@ -493,8 +517,10 @@ function TestTab() {
             )}
           </div>
 
-          {/* Input bar */}
-          <form onSubmit={sendMessage} className="bg-gray-50 border-t border-gray-100 px-3 py-3 flex items-center gap-2">
+          <form
+            onSubmit={sendMessage}
+            className="bg-gray-50 border-t border-gray-100 px-3 py-3 flex items-center gap-2"
+          >
             <input
               className="flex-1 bg-white border border-gray-200 rounded-full px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent"
               placeholder={selectedMerchant ? "Type a message..." : "Select a merchant first"}
@@ -523,13 +549,13 @@ function TestTab() {
 function OrdersTab() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [merchants, setMerchants] = useState<Merchant[]>([]);
-  const [filter, setFilter] = useState<number | "">("");
+  const [filter, setFilter] = useState<string>("");
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
     setLoading(true);
     const [o, m] = await Promise.all([
-      apiFetch(`/orders/${filter ? `?merchant_id=${filter}` : ""}`),
+      apiFetch(`/orders/${filter ? `?merchant_id=${encodeURIComponent(filter)}` : ""}`),
       apiFetch("/merchants/"),
     ]);
     setOrders(o);
@@ -561,14 +587,19 @@ function OrdersTab() {
           <select
             className="input-field text-sm py-1.5"
             value={filter}
-            onChange={e => setFilter(e.target.value ? Number(e.target.value) : "")}
+            onChange={e => setFilter(e.target.value)}
           >
             <option value="">All merchants</option>
             {merchants.map(m => (
-              <option key={m.id} value={m.id}>{m.merchant_name}</option>
+              <option key={m.phone_number_id} value={m.phone_number_id}>
+                {m.business_name}
+              </option>
             ))}
           </select>
-          <button onClick={load} className="text-sm text-emerald-600 hover:text-emerald-700 font-medium px-3 py-1.5 bg-emerald-50 rounded-lg">
+          <button
+            onClick={load}
+            className="text-sm text-emerald-600 hover:text-emerald-700 font-medium px-3 py-1.5 bg-emerald-50 rounded-lg"
+          >
             Refresh
           </button>
         </div>
@@ -584,9 +615,9 @@ function OrdersTab() {
       ) : (
         <div className="divide-y divide-gray-50">
           {orders.map(order => {
-            const merchant = merchants.find(m => m.id === order.merchant_id);
+            const merchant = merchants.find(m => m.phone_number_id === order.merchant_id);
             const upiLink = merchant
-              ? `upi://pay?pa=${encodeURIComponent(merchant.upi_id)}&pn=${encodeURIComponent(merchant.merchant_name)}&am=${order.total_amount.toFixed(2)}&tn=${order.order_id}&cu=INR`
+              ? `upi://pay?pa=${encodeURIComponent(merchant.upi_vpa)}&pn=${encodeURIComponent(merchant.business_name)}&am=${Number(order.total_amount).toFixed(2)}&tn=${order.order_id}&cu=INR`
               : null;
             return (
               <div key={order.id} className="px-5 py-4 hover:bg-gray-50">
@@ -594,12 +625,14 @@ function OrdersTab() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono font-semibold text-gray-800 text-sm">{order.order_id}</span>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor[order.payment_status] ?? "bg-gray-100 text-gray-600"}`}>
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor[order.payment_status] ?? "bg-gray-100 text-gray-600"}`}
+                      >
                         {order.payment_status}
                       </span>
                     </div>
                     <p className="text-xs text-gray-500 mt-1">
-                      From: +{order.user_phone} · Merchant: {merchant?.merchant_name ?? "?"}
+                      From: +{order.user_phone} · {merchant?.business_name ?? "Unknown merchant"}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {order.items.map((item, i) => (
@@ -610,7 +643,7 @@ function OrdersTab() {
                     </div>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <p className="font-bold text-gray-800">₹{order.total_amount.toFixed(2)}</p>
+                    <p className="font-bold text-gray-800">₹{Number(order.total_amount).toFixed(2)}</p>
                     <p className="text-xs text-gray-400 mt-0.5">
                       {order.created_at ? new Date(order.created_at).toLocaleString("en-IN") : ""}
                     </p>
@@ -650,15 +683,14 @@ type Tab = "setup" | "test" | "orders";
 export default function Dashboard() {
   const [tab, setTab] = useState<Tab>("setup");
 
-  const tabs: { id: Tab; label: string; icon: string; desc: string }[] = [
-    { id: "setup", label: "Setup", icon: "⚙️", desc: "Add merchants & products" },
-    { id: "test", label: "Test Agent", icon: "💬", desc: "Simulate WhatsApp messages" },
-    { id: "orders", label: "Orders", icon: "📦", desc: "View placed orders" },
+  const tabs: { id: Tab; label: string; icon: string }[] = [
+    { id: "setup", label: "Setup", icon: "⚙️" },
+    { id: "test", label: "Test Agent", icon: "💬" },
+    { id: "orders", label: "Orders", icon: "📦" },
   ];
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Header */}
       <div className="bg-white border-b border-gray-100 shadow-sm">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4">
           <div className="flex items-center gap-3">
@@ -669,24 +701,25 @@ export default function Dashboard() {
             </div>
             <div>
               <h1 className="text-lg font-bold text-gray-900">WhatsApp Ordering Agent</h1>
-              <p className="text-xs text-gray-500">Multi-tenant backend for Indian small businesses</p>
+              <p className="text-xs text-gray-500">Multi-tenant · phone_number_id routing</p>
             </div>
           </div>
         </div>
       </div>
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
-        {/* Step guide */}
         <div className="bg-gradient-to-r from-emerald-500 to-teal-600 rounded-2xl p-5 mb-6 text-white">
           <h2 className="font-semibold text-base mb-3">Getting Started</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
-              { step: "1", title: "Setup your merchant", desc: "Add a business with their UPI ID in the Setup tab" },
-              { step: "2", title: "Add products", desc: "Add items customers can order with price and stock" },
-              { step: "3", title: "Test the agent", desc: "Go to Test Agent tab and simulate WhatsApp messages" },
+              { step: "1", title: "Add a merchant", desc: "Paste the Meta Phone Number ID, business name, and UPI VPA" },
+              { step: "2", title: "Add products", desc: "Add items with price and stock levels to the merchant's catalog" },
+              { step: "3", title: "Test the agent", desc: "Simulate WhatsApp messages and verify the UPI link is generated" },
             ].map(s => (
               <div key={s.step} className="flex items-start gap-3">
-                <span className="w-7 h-7 bg-white/20 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0">{s.step}</span>
+                <span className="w-7 h-7 bg-white/20 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0">
+                  {s.step}
+                </span>
                 <div>
                   <p className="font-medium text-sm">{s.title}</p>
                   <p className="text-emerald-100 text-xs mt-0.5">{s.desc}</p>
@@ -696,7 +729,6 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Tabs */}
         <div className="flex gap-1 bg-white border border-gray-100 rounded-xl p-1 mb-6 shadow-sm w-fit">
           {tabs.map(t => (
             <button
@@ -714,7 +746,6 @@ export default function Dashboard() {
           ))}
         </div>
 
-        {/* Tab content */}
         {tab === "setup" && <SetupTab />}
         {tab === "test" && <TestTab />}
         {tab === "orders" && <OrdersTab />}

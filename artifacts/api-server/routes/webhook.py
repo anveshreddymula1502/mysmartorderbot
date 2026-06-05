@@ -11,32 +11,27 @@ router = APIRouter()
 VERIFY_TOKEN = "whatsapp_agent_token"
 
 # ---------------------------------------------------------------------------
-# In-memory session store (per user + merchant)
-# Each session:  {state, awaiting_product_id, awaiting_product_name,
-#                awaiting_product_price, cart}
-# cart item:     {product_id, name, price, qty}
+# In-memory session store  key: (user_phone, merchant_id: str)
 # ---------------------------------------------------------------------------
 _sessions: dict = {}
 
 
-def _session_key(user_phone: str, merchant_id: int) -> tuple:
+def _session_key(user_phone: str, merchant_id: str) -> tuple:
     return (user_phone, merchant_id)
 
 
-def _get_session(user_phone: str, merchant_id: int) -> dict:
+def _get_session(user_phone: str, merchant_id: str) -> dict:
     key = _session_key(user_phone, merchant_id)
     if key not in _sessions:
         _sessions[key] = {
             "state": "idle",
             "awaiting_product_id": None,
-            "awaiting_product_name": None,
-            "awaiting_product_price": None,
             "cart": [],
         }
     return _sessions[key]
 
 
-def _clear_session(user_phone: str, merchant_id: int):
+def _clear_session(user_phone: str, merchant_id: str):
     _sessions.pop(_session_key(user_phone, merchant_id), None)
 
 
@@ -46,7 +41,7 @@ def _cart_summary(cart: list) -> str:
     lines = ["Your cart:\n"]
     total = 0.0
     for item in cart:
-        subtotal = item["price"] * item["qty"]
+        subtotal = float(item["price"]) * item["qty"]
         total += subtotal
         lines.append(f"  {item['qty']}x {item['name']} — Rs.{subtotal:.2f}")
     lines.append(f"\nTotal: Rs.{total:.2f}")
@@ -54,24 +49,21 @@ def _cart_summary(cart: list) -> str:
     return "\n".join(lines)
 
 
-def generate_upi_link(upi_id: str, merchant_name: str, amount: float, order_id: str) -> str:
-    encoded_name = quote(merchant_name)
-    return f"upi://pay?pa={upi_id}&pn={encoded_name}&am={amount:.2f}&tn={order_id}&cu=INR"
+def generate_upi_link(upi_vpa: str, business_name: str, amount: float, order_id: str) -> str:
+    encoded_name = quote(business_name)
+    return f"upi://pay?pa={upi_vpa}&pn={encoded_name}&am={amount:.2f}&tn={order_id}&cu=INR"
 
 
-def _find_product(query: str, merchant_id: int, db: Session) -> "models.Product | None":
-    """Fuzzy match a product by name (in-stock products only)."""
+def _find_product(query: str, merchant_id: str, db: Session):
     products = (
         db.query(models.Product)
         .filter(models.Product.merchant_id == merchant_id)
         .all()
     )
     query = query.lower().strip()
-    # exact substring match first
     for p in products:
         if query in p.name.lower() or p.name.lower() in query:
             return p
-    # token overlap
     query_tokens = set(query.split())
     for p in products:
         name_tokens = set(p.name.lower().split())
@@ -81,28 +73,20 @@ def _find_product(query: str, merchant_id: int, db: Session) -> "models.Product 
 
 
 def _parse_order_intent(text: str):
-    """
-    Try to extract (qty, product_name) from a text like:
-      'order 2 rice', 'buy rice 3', 'order rice', 'add 1 dal'
-    Returns (qty_or_None, product_name_or_None)
-    """
     ORDER_KW = r"(?:order|buy|add|i want|get me|give me|purchase|want)"
-    # 'order 2 rice'
     m = re.match(rf"^{ORDER_KW}\s+(\d+)\s+(.+)", text, re.I)
     if m:
         return int(m.group(1)), m.group(2).strip()
-    # 'order rice 2'
     m = re.match(rf"^{ORDER_KW}\s+(.+?)\s+x?(\d+)$", text, re.I)
     if m:
         return int(m.group(2)), m.group(1).strip()
-    # 'order rice'
     m = re.match(rf"^{ORDER_KW}\s+(.+)", text, re.I)
     if m:
         return None, m.group(1).strip()
     return None, None
 
 
-def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session) -> str:
+def parse_and_respond(body: str, merchant_id: str, user_phone: str, db: Session) -> str:
     text = body.strip()
     text_lower = text.lower()
     session = _get_session(user_phone, merchant_id)
@@ -121,11 +105,12 @@ def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session)
         if not session["cart"]:
             return "Your cart is empty. Type *products* to see our menu."
 
-        merchant = db.query(models.Merchant).filter(models.Merchant.id == merchant_id).first()
+        merchant = db.query(models.Merchant).filter(
+            models.Merchant.phone_number_id == merchant_id
+        ).first()
         if not merchant:
             return "Something went wrong. Please try again."
 
-        # Validate stock (but don't deduct — stock is deducted only on payment)
         for item in session["cart"]:
             product = db.query(models.Product).filter(models.Product.id == item["product_id"]).first()
             if not product:
@@ -136,10 +121,10 @@ def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session)
                     "Type *cart* to review, or *clear cart* to start over."
                 )
 
-        total = sum(i["price"] * i["qty"] for i in session["cart"])
+        total = sum(float(i["price"]) * i["qty"] for i in session["cart"])
         order_id = f"ORD-{uuid.uuid4().hex[:8].upper()}"
         items_snapshot = [
-            {"product_id": i["product_id"], "name": i["name"], "price": i["price"], "qty": i["qty"]}
+            {"product_id": i["product_id"], "name": i["name"], "price": float(i["price"]), "qty": i["qty"]}
             for i in session["cart"]
         ]
 
@@ -154,11 +139,11 @@ def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session)
         db.add(order)
         db.commit()
 
-        upi_link = generate_upi_link(merchant.upi_id, merchant.merchant_name, total, order_id)
+        upi_link = generate_upi_link(merchant.upi_vpa, merchant.business_name, total, order_id)
         _clear_session(user_phone, merchant_id)
 
         cart_lines = "\n".join(
-            f"  {i['qty']}x {i['name']} — Rs.{i['price'] * i['qty']:.2f}"
+            f"  {i['qty']}x {i['name']} — Rs.{float(i['price']) * i['qty']:.2f}"
             for i in items_snapshot
         )
         return (
@@ -168,10 +153,10 @@ def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session)
             f"Order ID: {order_id}\n\n"
             f"Pay now using UPI:\n"
             f"{upi_link}\n\n"
-            f"(Tap the link to open your UPI app. Stock will be reserved once payment is confirmed.)"
+            f"(Tap the link to open your UPI app. Stock is reserved on payment confirmation.)"
         )
 
-    # ── Awaiting quantity response ─────────────────────────────────────────
+    # ── Awaiting quantity ─────────────────────────────────────────────────
     if session["state"] == "awaiting_qty":
         qty_match = re.match(r"^\d+$", text.strip())
         if qty_match:
@@ -187,12 +172,8 @@ def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session)
                 return "That product is no longer available. Type *products* to see the menu."
 
             if product.stock < qty:
-                return (
-                    f"Sorry, only {product.stock} unit(s) of {product.name} available.\n"
-                    "Please enter a smaller quantity."
-                )
+                return f"Sorry, only {product.stock} unit(s) of {product.name} available. Please enter a smaller quantity."
 
-            # Add to cart (merge if already present)
             existing = next((c for c in session["cart"] if c["product_id"] == product.id), None)
             if existing:
                 existing["qty"] += qty
@@ -200,18 +181,18 @@ def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session)
                 session["cart"].append({
                     "product_id": product.id,
                     "name": product.name,
-                    "price": product.price,
+                    "price": float(product.price),
                     "qty": qty,
                 })
 
             session["state"] = "idle"
             session["awaiting_product_id"] = None
 
-            cart_total = sum(c["price"] * c["qty"] for c in session["cart"])
+            cart_total = sum(float(c["price"]) * c["qty"] for c in session["cart"])
             return (
-                f"Added {qty}x {product.name} to your cart (Rs.{product.price * qty:.2f}).\n\n"
+                f"Added {qty}x {product.name} to your cart (Rs.{float(product.price) * qty:.2f}).\n\n"
                 f"Cart total: Rs.{cart_total:.2f}\n\n"
-                "Type *add [product]* to add more items, *cart* to review, or *checkout* to pay."
+                "Type *add [product]* for more, *cart* to review, or *checkout* to pay."
             )
 
     # ── List products ─────────────────────────────────────────────────────
@@ -226,7 +207,7 @@ def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session)
         lines = ["Available products:\n"]
         for p in products:
             stock_label = f"Stock: {p.stock}" if p.stock > 0 else "Out of stock"
-            lines.append(f"  {p.name} — Rs.{p.price:.2f} ({stock_label})")
+            lines.append(f"  {p.name} — Rs.{float(p.price):.2f} ({stock_label})")
         lines.append("\nType *order [product name]* or *order [qty] [product]* to add to cart.")
         return "\n".join(lines)
 
@@ -243,7 +224,6 @@ def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session)
             return f"Sorry, {product.name} is currently out of stock."
 
         if qty is not None:
-            # Qty provided inline — add to cart directly
             if qty <= 0:
                 return "Please provide a quantity greater than 0."
             if product.stock < qty:
@@ -256,23 +236,22 @@ def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session)
                 session["cart"].append({
                     "product_id": product.id,
                     "name": product.name,
-                    "price": product.price,
+                    "price": float(product.price),
                     "qty": qty,
                 })
 
-            cart_total = sum(c["price"] * c["qty"] for c in session["cart"])
+            cart_total = sum(float(c["price"]) * c["qty"] for c in session["cart"])
             return (
-                f"Added {qty}x {product.name} to your cart (Rs.{product.price * qty:.2f}).\n\n"
+                f"Added {qty}x {product.name} to your cart (Rs.{float(product.price) * qty:.2f}).\n\n"
                 f"Cart total: Rs.{cart_total:.2f}\n\n"
-                "Type *add [product]* to add more items, *cart* to review, or *checkout* to pay."
+                "Type *add [product]* for more, *cart* to review, or *checkout* to pay."
             )
         else:
-            # Ask for quantity
             session["state"] = "awaiting_qty"
             session["awaiting_product_id"] = product.id
             return (
                 f"How many *{product.name}* would you like?\n"
-                f"(Rs.{product.price:.2f} each · {product.stock} in stock)\n\n"
+                f"(Rs.{float(product.price):.2f} each · {product.stock} in stock)\n\n"
                 "Reply with a number."
             )
 
@@ -283,7 +262,7 @@ def parse_and_respond(body: str, merchant_id: int, user_phone: str, db: Session)
             "Commands:\n"
             "  *products* — see our full menu\n"
             "  *order [product]* — add an item to cart\n"
-            "  *order [qty] [product]* — add with quantity (e.g. order 2 rice)\n"
+            "  *order [qty] [product]* — add with quantity\n"
             "  *cart* — view your current cart\n"
             "  *checkout* — place order and get UPI payment link\n"
             "  *clear cart* — start over\n\n"
@@ -319,15 +298,26 @@ async def receive_webhook(request: Request, db: Session = Depends(get_db)):
         return {"status": "error", "detail": "Invalid JSON body"}
 
     try:
-        # Simple test format: {"message": "...", "from_phone": "...", "merchant_id": 1}
-        if "message" in body and "merchant_id" in body:
+        # ── Dashboard test format ─────────────────────────────────────────
+        # Accepts phone_number_id (preferred) or legacy merchant_id
+        if "message" in body and ("phone_number_id" in body or "merchant_id" in body):
             message_text = body["message"]
             user_phone = body.get("from_phone", body.get("from", "919999999999"))
-            merchant_id = int(body["merchant_id"])
-            reply = parse_and_respond(message_text, merchant_id, user_phone, db)
-            return {"reply": reply, "status": "success"}
+            merchant_id = str(body.get("phone_number_id", body.get("merchant_id", "")))
 
-        # Meta WhatsApp Cloud API format
+            merchant = db.query(models.Merchant).filter(
+                models.Merchant.phone_number_id == merchant_id
+            ).first()
+            if not merchant:
+                return {
+                    "status": "error",
+                    "detail": f"No merchant found for phone_number_id '{merchant_id}'.",
+                }
+
+            reply = parse_and_respond(message_text, merchant_id, user_phone, db)
+            return {"reply": reply, "status": "success", "merchant": merchant.business_name}
+
+        # ── Meta WhatsApp Cloud API format ────────────────────────────────
         if body.get("object") == "whatsapp_business_account":
             for entry in body.get("entry", []):
                 for change in entry.get("changes", []):
@@ -338,20 +328,18 @@ async def receive_webhook(request: Request, db: Session = Depends(get_db)):
                     if not phone_number_id:
                         return {
                             "status": "error",
-                            "detail": "Missing phone_number_id in webhook metadata. Cannot identify merchant.",
+                            "detail": "Missing phone_number_id in webhook metadata.",
                         }
 
-                    merchant = (
-                        db.query(models.Merchant)
-                        .filter(models.Merchant.phone_number_id == phone_number_id)
-                        .first()
-                    )
+                    merchant = db.query(models.Merchant).filter(
+                        models.Merchant.phone_number_id == phone_number_id
+                    ).first()
                     if not merchant:
                         return {
                             "status": "error",
                             "detail": (
                                 f"No merchant registered for phone_number_id '{phone_number_id}'. "
-                                "Add this ID to the merchant's profile in the dashboard."
+                                "Add this ID to the merchant profile in the dashboard."
                             ),
                         }
 
@@ -359,11 +347,11 @@ async def receive_webhook(request: Request, db: Session = Depends(get_db)):
                         if msg.get("type") == "text":
                             message_text = msg["text"]["body"]
                             user_phone = msg["from"]
-                            reply = parse_and_respond(message_text, merchant.id, user_phone, db)
+                            reply = parse_and_respond(message_text, phone_number_id, user_phone, db)
                             return {
                                 "reply": reply,
                                 "status": "success",
-                                "merchant": merchant.merchant_name,
+                                "merchant": merchant.business_name,
                             }
 
             return {"status": "ignored", "detail": "No text messages found"}

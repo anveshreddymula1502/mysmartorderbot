@@ -1,21 +1,20 @@
 from pydantic import BaseModel
-from typing import Optional, List, Any
+from typing import Optional, Any
 from datetime import datetime
 
 
 class MerchantCreate(BaseModel):
-    merchant_name: str
-    upi_id: str
-    phone: str
-    phone_number_id: Optional[str] = None
+    phone_number_id: str
+    business_name: str
+    upi_vpa: str
+    whatsapp_business_account_id: Optional[str] = None
 
 
 class MerchantOut(BaseModel):
-    id: int
-    merchant_name: str
-    upi_id: str
-    phone: str
-    phone_number_id: Optional[str] = None
+    phone_number_id: str
+    business_name: str
+    upi_vpa: str
+    whatsapp_business_account_id: Optional[str] = None
     created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
@@ -25,7 +24,7 @@ class ProductCreate(BaseModel):
     name: str
     price: float
     stock: int
-    merchant_id: int
+    merchant_id: str
 
 
 class ProductOut(BaseModel):
@@ -33,7 +32,7 @@ class ProductOut(BaseModel):
     name: str
     price: float
     stock: int
-    merchant_id: int
+    merchant_id: str
     created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
@@ -46,13 +45,7 @@ class OrderOut(BaseModel):
     items: Any
     total_amount: float
     payment_status: str
-    merchant_id: int
+    merchant_id: str
     created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
-
-
-class TestWebhookPayload(BaseModel):
-    message: str
-    from_phone: str = "919999999999"
-    merchant_id: int

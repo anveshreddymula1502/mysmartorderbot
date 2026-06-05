@@ -9,7 +9,7 @@ router = APIRouter()
 
 
 @router.get("/", response_model=List[schemas.ProductOut])
-def list_products(merchant_id: Optional[int] = None, db: Session = Depends(get_db)):
+def list_products(merchant_id: Optional[str] = None, db: Session = Depends(get_db)):
     query = db.query(models.Product)
     if merchant_id is not None:
         query = query.filter(models.Product.merchant_id == merchant_id)
@@ -18,9 +18,11 @@ def list_products(merchant_id: Optional[int] = None, db: Session = Depends(get_d
 
 @router.post("/", response_model=schemas.ProductOut, status_code=201)
 def create_product(product: schemas.ProductCreate, db: Session = Depends(get_db)):
-    merchant = db.query(models.Merchant).filter(models.Merchant.id == product.merchant_id).first()
+    merchant = db.query(models.Merchant).filter(
+        models.Merchant.phone_number_id == product.merchant_id
+    ).first()
     if not merchant:
-        raise HTTPException(status_code=404, detail="Merchant not found")
+        raise HTTPException(status_code=404, detail=f"Merchant '{product.merchant_id}' not found")
     db_product = models.Product(**product.model_dump())
     db.add(db_product)
     db.commit()
