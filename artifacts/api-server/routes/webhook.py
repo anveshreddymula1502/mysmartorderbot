@@ -332,15 +332,40 @@ async def receive_webhook(request: Request, db: Session = Depends(get_db)):
             for entry in body.get("entry", []):
                 for change in entry.get("changes", []):
                     value = change.get("value", {})
+                    metadata = value.get("metadata", {})
+                    phone_number_id = metadata.get("phone_number_id", "")
+
+                    if not phone_number_id:
+                        return {
+                            "status": "error",
+                            "detail": "Missing phone_number_id in webhook metadata. Cannot identify merchant.",
+                        }
+
+                    merchant = (
+                        db.query(models.Merchant)
+                        .filter(models.Merchant.phone_number_id == phone_number_id)
+                        .first()
+                    )
+                    if not merchant:
+                        return {
+                            "status": "error",
+                            "detail": (
+                                f"No merchant registered for phone_number_id '{phone_number_id}'. "
+                                "Add this ID to the merchant's profile in the dashboard."
+                            ),
+                        }
+
                     for msg in value.get("messages", []):
                         if msg.get("type") == "text":
                             message_text = msg["text"]["body"]
                             user_phone = msg["from"]
-                            merchant = db.query(models.Merchant).first()
-                            if not merchant:
-                                return {"status": "error", "detail": "No merchants configured"}
                             reply = parse_and_respond(message_text, merchant.id, user_phone, db)
-                            return {"reply": reply, "status": "success"}
+                            return {
+                                "reply": reply,
+                                "status": "success",
+                                "merchant": merchant.merchant_name,
+                            }
+
             return {"status": "ignored", "detail": "No text messages found"}
 
         return {"status": "ignored", "detail": "Unrecognised payload format"}

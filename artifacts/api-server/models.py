@@ -11,6 +11,7 @@ class Merchant(Base):
     merchant_name = Column(String(255), nullable=False)
     upi_id = Column(String(255), nullable=False)
     phone = Column(String(20), nullable=False)
+    phone_number_id = Column(String(50), nullable=True, index=True)
     created_at = Column(DateTime, server_default=func.now())
 
     products = relationship("Product", back_populates="merchant", cascade="all, delete-orphan")

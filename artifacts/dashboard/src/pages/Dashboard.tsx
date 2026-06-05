@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 
 const API = "/api";
 
-type Merchant = { id: number; merchant_name: string; upi_id: string; phone: string };
+type Merchant = { id: number; merchant_name: string; upi_id: string; phone: string; phone_number_id?: string };
 type Product = { id: number; name: string; price: number; stock: number; merchant_id: number };
 type Order = {
   id: number;
@@ -36,7 +36,7 @@ async function apiFetch(path: string, opts?: RequestInit) {
 function SetupTab() {
   const [merchants, setMerchants] = useState<Merchant[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [mForm, setMForm] = useState({ merchant_name: "", upi_id: "", phone: "" });
+  const [mForm, setMForm] = useState({ merchant_name: "", upi_id: "", phone: "", phone_number_id: "" });
   const [pForm, setPForm] = useState({ name: "", price: "", stock: "", merchant_id: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -54,7 +54,7 @@ function SetupTab() {
     setBusy(true); setError("");
     try {
       await apiFetch("/merchants/", { method: "POST", body: JSON.stringify(mForm) });
-      setMForm({ merchant_name: "", upi_id: "", phone: "" });
+      setMForm({ merchant_name: "", upi_id: "", phone: "", phone_number_id: "" });
       await load();
     } catch (err: any) { setError(err.message); }
     setBusy(false);
@@ -111,11 +111,22 @@ function SetupTab() {
               />
               <input
                 className="input-field"
-                placeholder="Phone number (e.g. 919876543210)"
+                placeholder="WhatsApp phone number (e.g. 919876543210)"
                 value={mForm.phone}
                 onChange={e => setMForm(f => ({ ...f, phone: e.target.value }))}
                 required
               />
+              <div>
+                <input
+                  className="input-field"
+                  placeholder="Meta Phone Number ID (from WhatsApp Developer Console)"
+                  value={mForm.phone_number_id}
+                  onChange={e => setMForm(f => ({ ...f, phone_number_id: e.target.value }))}
+                />
+                <p className="text-xs text-gray-400 mt-1 ml-1">
+                  Found in Meta Developers → WhatsApp → API Setup → Phone Number ID. Required for live webhook routing.
+                </p>
+              </div>
             </div>
             <button
               type="submit"
@@ -131,9 +142,20 @@ function SetupTab() {
             )}
             {merchants.map(m => (
               <div key={m.id} className="flex items-center justify-between px-5 py-3 hover:bg-gray-50">
-                <div>
+                <div className="min-w-0 flex-1 mr-3">
                   <p className="font-medium text-gray-800 text-sm">{m.merchant_name}</p>
                   <p className="text-xs text-gray-400">{m.upi_id} · +{m.phone}</p>
+                  {m.phone_number_id ? (
+                    <span className="inline-flex items-center gap-1 mt-1 text-xs bg-emerald-50 text-emerald-700 border border-emerald-100 px-2 py-0.5 rounded-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                      ID: {m.phone_number_id}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 mt-1 text-xs bg-amber-50 text-amber-600 border border-amber-100 px-2 py-0.5 rounded-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
+                      No Phone Number ID — live webhook won't route here
+                    </span>
+                  )}
                 </div>
                 <button
                   onClick={() => delMerchant(m.id)}

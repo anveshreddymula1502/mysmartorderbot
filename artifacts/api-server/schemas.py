@@ -7,6 +7,7 @@ class MerchantCreate(BaseModel):
     merchant_name: str
     upi_id: str
     phone: str
+    phone_number_id: Optional[str] = None
 
 
 class MerchantOut(BaseModel):
@@ -14,6 +15,7 @@ class MerchantOut(BaseModel):
     merchant_name: str
     upi_id: str
     phone: str
+    phone_number_id: Optional[str] = None
     created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
