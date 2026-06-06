@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Numeric, func, Enum
+from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Numeric, func, Enum, Boolean
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 from database import Base
@@ -21,6 +21,8 @@ class OrderStatusEnum(str, enum.Enum):
     PROCESSING = "processing"
     SHIPPED = "shipped"
     DELIVERED = "delivered"
+    RETURN_REQUESTED = "return_requested"  # NEW: Customer requested return
+    RETURN_RECEIVED = "return_received"    # NEW: Merchant confirmed return received
     REFUND_INITIATED = "refund_initiated"
     REFUND_COMPLETED = "refund_completed"
     CANCELLED = "cancelled"
@@ -70,15 +72,22 @@ class Order(Base):
     items = Column(JSONB, nullable=False)
     total_amount = Column(Numeric(10, 2), nullable=False)
     payment_status = Column(String(20), default="pending", nullable=False)
-    payment_mode = Column(String(30), default="upi", nullable=False)  # NEW: Payment method
+    payment_mode = Column(String(30), default="upi", nullable=False)
     merchant_id = Column(String(50), ForeignKey("merchants.phone_number_id", ondelete="CASCADE"), nullable=False)
     delivery_address = Column(String(500), nullable=True)
     order_status = Column(String(50), default="new", nullable=False)
     carrier_name = Column(String(200), nullable=True)
     tracking_number = Column(String(200), nullable=True)
-    paid_at = Column(DateTime, nullable=True)  # NEW: When payment was confirmed
-    refund_amount = Column(Numeric(10, 2), nullable=True)  # NEW: Refund amount if applicable
-    refund_reason = Column(String(500), nullable=True)  # NEW: Why refund was initiated
+    paid_at = Column(DateTime, nullable=True)
+    
+    # Return/Refund tracking
+    return_requested_at = Column(DateTime, nullable=True)  # NEW: When customer requested return
+    return_received_at = Column(DateTime, nullable=True)   # NEW: When merchant confirmed return received
+    refund_amount = Column(Numeric(10, 2), nullable=True)
+    refund_reason = Column(String(500), nullable=True)
+    refund_initiated_at = Column(DateTime, nullable=True)  # NEW: When refund was initiated
+    refund_completed_at = Column(DateTime, nullable=True)  # NEW: When refund was completed
+    
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -116,3 +125,4 @@ class FinanceLedger(Base):
     # Relationships
     merchant = relationship("Merchant", back_populates="ledger_entries")
     order = relationship("Order", back_populates="ledger_entries")
+
