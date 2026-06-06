@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List, Optional
+from datetime import datetime
 from database import get_db
 import models
 import schemas
@@ -22,11 +23,12 @@ def update_order_status(
     update: schemas.OrderUpdate,
     db: Session = Depends(get_db),
 ):
+    """Update order status and automatically create finance ledger entries."""
     order = db.query(models.Order).filter(models.Order.order_id == order_id).first()
     if not order:
         raise HTTPException(status_code=404, detail=f"Order '{order_id}' not found.")
 
-    # ── Payment status transition ────────────────────────────────────────
+    # ── Payment status transition with ledger entry ──────────────────────────
     if update.status is not None:
         old_payment = order.payment_status
 
@@ -48,6 +50,23 @@ def update_order_status(
                         )
                     product.stock -= item["qty"]
 
+            # Update order payment status and timestamp
+            order.payment_status = "paid"
+            order.paid_at = datetime.utcnow()
+
+            # Create revenue entry in finance ledger
+            ledger_entry = models.FinanceLedger(
+                merchant_id=order.merchant_id,
+                order_id=order.order_id,
+                transaction_type="payment",
+                description=f"Payment received for order {order.order_id}",
+                amount=order.total_amount,
+                payment_mode=order.payment_mode,
+                status="completed",
+                processed_at=datetime.utcnow(),
+            )
+            db.add(ledger_entry)
+
         elif old_payment == "paid" and update.status != "paid":
             # Restore stock when reverting from paid
             for item in order.items:
@@ -57,15 +76,47 @@ def update_order_status(
                 if product:
                     product.stock += item["qty"]
 
-        order.payment_status = update.status
+            order.payment_status = update.status
+
+        else:
+            order.payment_status = update.status
 
         # Auto-advance order_status to 'processing' when payment confirmed
         if update.status == "paid" and order.order_status in ("new", None):
             order.order_status = "processing"
 
-    # ── Order lifecycle status ───────────────────────────────────────────
+    # ── Order lifecycle status ───────────────────────────────────────────────
     if update.order_status is not None:
         order.order_status = update.order_status
+
+        # If refund initiated, create ledger entry
+        if update.order_status == "refund_initiated":
+            refund_amt = order.total_amount
+            order.refund_amount = refund_amt
+            order.refund_reason = getattr(update, 'refund_reason', None) or "Customer requested refund"
+
+            refund_entry = models.FinanceLedger(
+                merchant_id=order.merchant_id,
+                order_id=order.order_id,
+                transaction_type="refund",
+                description=f"Refund initiated for order {order.order_id}: {order.refund_reason}",
+                amount=refund_amt,
+                payment_mode=order.payment_mode,
+                status="pending",
+            )
+            db.add(refund_entry)
+
+        # If refund completed
+        if update.order_status == "refund_completed":
+            order.payment_status = "refunded"
+
+            refund_entry = db.query(models.FinanceLedger).filter(
+                models.FinanceLedger.order_id == order.order_id,
+                models.FinanceLedger.transaction_type == "refund",
+            ).first()
+            if refund_entry:
+                refund_entry.status = "completed"
+                refund_entry.processed_at = datetime.utcnow()
 
     # ── Shipping details ────────────────────────────────────────────────
     if update.carrier_name is not None:
