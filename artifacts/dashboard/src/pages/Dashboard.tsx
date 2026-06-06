@@ -642,6 +642,12 @@ function OrdersTab() {
                         </span>
                       ))}
                     </div>
+                    {order.delivery_address && (
+                      <p className="mt-2 text-xs text-gray-500 flex items-start gap-1">
+                        <span>📍</span>
+                        <span>{order.delivery_address}</span>
+                      </p>
+                    )}
                   </div>
                   <div className="text-right flex-shrink-0">
                     <p className="font-bold text-gray-800">₹{Number(order.total_amount).toFixed(2)}</p>
