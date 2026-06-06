@@ -16,8 +16,11 @@ type Order = {
   items: { name: string; price: number; qty: number }[];
   total_amount: number;
   payment_status: string;
+  order_status?: string;
   merchant_id: string;
   delivery_address?: string;
+  carrier_name?: string;
+  tracking_number?: string;
   created_at: string;
 };
 type ChatMessage = { from: "customer" | "agent"; text: string; time: string };
@@ -572,8 +575,24 @@ function OrdersTab() {
     failed: "bg-red-100 text-red-700",
   };
 
+  const orderStatusColor: Record<string, string> = {
+    new: "bg-blue-100 text-blue-700",
+    processing: "bg-indigo-100 text-indigo-700",
+    shipped: "bg-amber-100 text-amber-800",
+    delivered: "bg-emerald-100 text-emerald-700",
+    refund_initiated: "bg-red-100 text-red-600",
+  };
+
+  const orderStatusLabel: Record<string, string> = {
+    new: "New", processing: "Processing", shipped: "Shipped",
+    delivered: "Delivered", refund_initiated: "Refund Initiated",
+  };
+
   const markPaid = async (orderId: string) => {
-    await apiFetch(`/orders/${orderId}/status?status=paid`, { method: "PATCH" });
+    await apiFetch(`/orders/${orderId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "paid", order_status: "processing" }),
+    });
     await load();
   };
 
@@ -626,11 +645,14 @@ function OrdersTab() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono font-semibold text-gray-800 text-sm">{order.order_id}</span>
-                      <span
-                        className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor[order.payment_status] ?? "bg-gray-100 text-gray-600"}`}
-                      >
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor[order.payment_status] ?? "bg-gray-100 text-gray-600"}`}>
                         {order.payment_status}
                       </span>
+                      {order.order_status && (
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${orderStatusColor[order.order_status] ?? "bg-gray-100 text-gray-600"}`}>
+                          {orderStatusLabel[order.order_status] ?? order.order_status}
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-gray-500 mt-1">
                       From: +{order.user_phone} · {merchant?.business_name ?? "Unknown merchant"}

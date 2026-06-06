@@ -41,6 +41,9 @@ class Order(Base):
     payment_status = Column(String(20), default="pending")
     merchant_id = Column(String(50), ForeignKey("merchants.phone_number_id", ondelete="CASCADE"), nullable=False)
     delivery_address = Column(String(500), nullable=True)
+    order_status = Column(String(50), default="new", server_default="new")
+    carrier_name = Column(String(200), nullable=True)
+    tracking_number = Column(String(200), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
     merchant = relationship("Merchant", back_populates="orders")

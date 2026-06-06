@@ -1,0 +1,30 @@
+Our core routing logic is great, but we need to debug our order management actions and enhance the UI tracking details on both the Merchant Dashboard (/admin/{merchant_phone_number_id}/dashboard) and the Super-Admin Hub.
+
+Please implement the following fixes and upgrades:
+
+1. Debug and Fix the 'Mark Paid' Action
+Locate the existing endpoint or button handler for Mark Paid.
+
+Ensure it fires an asynchronous PATCH or POST request to /admin/orders/{order_id}/update-status and correctly switches the payment_status to 'Paid' and the core status to 'Processing' inside the PostgreSQL database. Fix any database type mismatches (e.g., ensuring order_id is parsed correctly as an integer or string matching our database column).
+
+2. Rich Clickable Order Previews (UI Upgrade)
+In the orders tracking list, make each Order Row or Order ID clickable.
+
+When a merchant clicks an order, display an expanded summary panel or popup modal showing all gathered checkout parameters in a structured grid:
+
+Customer Details: Phone Number, Name.
+
+Order Particulars: Items purchased, quantities, individual item costs, total checkout value.
+
+Logistics Data: The customer's full delivery_address captured via our conversational chatbot string.
+
+3. Dynamic Status Controls & Logistics Integrations
+Add a dropdown selector or action button menu inside the order view allowing merchants to transition order states dynamically with specialized logic:
+
+Shipped Status Loop: When a merchant selects 'Shipped', display a dynamic popup form that asks: "Please enter the carrier name and shipping tracking number." Upon submission, save these parameters into new database columns (carrier_name, tracking_number) and update the order state to 'Shipped'.
+
+Delivered Status Loop: A clean button to advance the status to 'Delivered' once the carrier drops off the item, closing the active order cycle.
+
+Refund Initiated Status Loop: Add an option to mark an order as 'Refund Initiated' to flag returns or cancellations clearly on the finance ledger panel.
+
+Please update the FastAPI route definitions, database schema columns for tracking numbers, and add the interactive JavaScript modal triggers to our Tailwind frontend layout!

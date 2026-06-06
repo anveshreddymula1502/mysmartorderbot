@@ -152,6 +152,14 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
 
 </div>
 
+<!-- ORDER DETAIL MODAL -->
+<div id="od-backdrop" class="fixed inset-0 z-40 bg-black/60 hidden" onclick="closeModal()"></div>
+<div id="od-modal" class="fixed inset-0 z-50 flex items-start justify-center p-4 pt-12 hidden overflow-y-auto">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xl mb-12" onclick="event.stopPropagation()">
+    <div id="od-body"></div>
+  </div>
+</div>
+
 <script>
   {constants}
 
@@ -289,46 +297,53 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
 
   // ── Orders ────────────────────────────────────────────────────────────
 
-  const STATUS_STYLES = {{
-    pending:   'bg-amber-100 text-amber-700',
-    paid:      'bg-emerald-100 text-emerald-700',
-    cancelled: 'bg-red-100 text-red-600',
+  let _orders = [];
+  let _activeOrderId = null;
+
+  const PAY_BADGE = {{
+    pending: 'bg-amber-100 text-amber-700',
+    paid:    'bg-emerald-100 text-emerald-700',
+  }};
+  const ORD_BADGE = {{
+    new:              'bg-blue-100 text-blue-700',
+    processing:       'bg-indigo-100 text-indigo-700',
+    shipped:          'bg-amber-100 text-amber-800',
+    delivered:        'bg-emerald-100 text-emerald-700',
+    refund_initiated: 'bg-red-100 text-red-600',
+  }};
+  const ORD_LABEL = {{
+    new: 'New', processing: 'Processing', shipped: 'Shipped',
+    delivered: 'Delivered', refund_initiated: 'Refund Initiated',
   }};
 
+  function badge(cls, text) {{
+    return `<span class="text-xs px-2 py-0.5 rounded-full font-medium ${{cls}}">${{text}}</span>`;
+  }}
+
   function orderCard(o) {{
-    const statusCls = STATUS_STYLES[o.payment_status] ?? 'bg-gray-100 text-gray-600';
     const items = (o.items || []).map(i => `${{i.qty}}× ${{i.name}}`).join(', ');
     const date  = o.created_at
       ? new Date(o.created_at).toLocaleString('en-IN', {{ dateStyle:'medium', timeStyle:'short' }})
       : '';
-    const addrHtml = o.delivery_address
-      ? `<p class="mt-1.5 text-xs text-gray-500 flex items-start gap-1">
-           <span class="mt-px">📍</span>
-           <span>${{o.delivery_address}}</span>
-         </p>`
-      : '<p class="mt-1 text-xs text-gray-400 italic">No delivery address</p>';
-    const markPaidBtn = o.payment_status === 'pending'
-      ? `<button onclick="markPaid('${{o.order_id}}')"
-           class="text-xs border border-emerald-300 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-50 transition font-medium">
-           ✓ Mark Paid
-         </button>`
-      : '';
-
+    const payCls = PAY_BADGE[o.payment_status] ?? 'bg-gray-100 text-gray-600';
+    const ordCls = ORD_BADGE[o.order_status]   ?? 'bg-gray-100 text-gray-600';
+    const ordLbl = ORD_LABEL[o.order_status]   ?? (o.order_status || '');
     return `
-      <div class="px-5 py-4 border-b border-slate-50 last:border-0 hover:bg-slate-50 transition" id="order-${{o.order_id}}">
+      <div class="px-5 py-4 border-b border-slate-50 last:border-0 hover:bg-emerald-50/40 cursor-pointer transition-colors group"
+           onclick="openModal('${{o.order_id}}')">
         <div class="flex items-start justify-between gap-4 flex-wrap">
           <div class="flex-1 min-w-0">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="font-mono font-semibold text-gray-800 text-sm">${{o.order_id}}</span>
-              <span class="text-xs px-2 py-0.5 rounded-full font-medium ${{statusCls}}">${{o.payment_status}}</span>
+            <div class="flex items-center gap-2 flex-wrap mb-1">
+              <span class="font-mono font-semibold text-sm text-gray-800 group-hover:text-emerald-700 transition-colors">${{o.order_id}}</span>
+              ${{badge(payCls, o.payment_status)}}
+              ${{o.order_status ? badge(ordCls, ordLbl) : ''}}
             </div>
-            <p class="text-xs text-gray-500 mt-1">📱 +${{o.user_phone}} · ${{date}}</p>
-            <p class="mt-1.5 text-xs text-gray-600">🛒 ${{items}}</p>
-            ${{addrHtml}}
+            <p class="text-xs text-gray-500">📱 +${{o.user_phone}} · ${{date}}</p>
+            <p class="text-xs text-gray-400 mt-0.5 truncate">🛒 ${{items}}</p>
           </div>
-          <div class="text-right flex-shrink-0 flex flex-col items-end gap-2">
-            <p class="font-bold text-gray-800 text-base">₹${{parseFloat(o.total_amount).toFixed(2)}}</p>
-            ${{markPaidBtn}}
+          <div class="text-right flex-shrink-0">
+            <p class="font-bold text-gray-800">₹${{parseFloat(o.total_amount).toFixed(2)}}</p>
+            <p class="text-xs text-gray-400 mt-0.5 group-hover:text-emerald-600 transition-colors">Tap to manage →</p>
           </div>
         </div>
       </div>`;
@@ -337,45 +352,221 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
   async function loadOrders() {{
     try {{
       const orders = await api('/orders/?merchant_id=' + encodeURIComponent(MERCHANT_ID));
-      const sorted = orders.sort((a,b) => b.id - a.id);
-      document.getElementById('order-count').textContent = sorted.length + ' order(s)';
+      _orders = orders.sort((a, b) => b.id - a.id);
+      document.getElementById('order-count').textContent = _orders.length + ' order(s)';
       const list = document.getElementById('orders-list');
-      if (!sorted.length) {{
-        list.innerHTML = `
-          <div class="px-5 py-10 text-center">
-            <div class="text-3xl mb-2">📬</div>
-            <p class="text-gray-400 text-sm">No orders yet. Share your WhatsApp number to start receiving orders!</p>
-          </div>`;
+      if (!_orders.length) {{
+        list.innerHTML = `<div class="px-5 py-10 text-center">
+          <div class="text-3xl mb-2">📬</div>
+          <p class="text-gray-400 text-sm">No orders yet. Share your WhatsApp number to start receiving orders!</p>
+        </div>`;
         return;
       }}
-      list.innerHTML = sorted.map(orderCard).join('');
+      list.innerHTML = _orders.map(orderCard).join('');
     }} catch(e) {{
       toast('Could not load orders: ' + e.message, false);
     }}
   }}
 
-  async function markPaid(orderId) {{
-    try {{
-      await api('/orders/' + orderId + '/status', {{
-        method: 'PATCH',
-        body: JSON.stringify({{ status: 'paid' }}),
-      }});
-      toast('Order ' + orderId + ' marked as paid!');
-      // Optimistic UI: swap the card row immediately
-      const card = document.getElementById('order-' + orderId);
-      if (card) {{
-        card.querySelector('span.rounded-full').textContent = 'paid';
-        card.querySelector('span.rounded-full').className = 'text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700';
-        const btn = card.querySelector('button');
-        if (btn) btn.remove();
-        // Flash green
-        card.style.background = '#f0fdf4';
-        setTimeout(() => {{ card.style.background = ''; }}, 800);
-      }}
-    }} catch(e) {{
-      toast('Error: ' + e.message, false);
-    }}
+  // ── Order Detail Modal ────────────────────────────────────────────────
+
+  function openModal(orderId) {{
+    const o = _orders.find(x => x.order_id === orderId);
+    if (!o) return;
+    _activeOrderId = orderId;
+    document.getElementById('od-body').innerHTML = renderModalContent(o);
+    document.getElementById('od-backdrop').classList.remove('hidden');
+    document.getElementById('od-modal').classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
   }}
+
+  function closeModal() {{
+    document.getElementById('od-backdrop').classList.add('hidden');
+    document.getElementById('od-modal').classList.add('hidden');
+    document.body.style.overflow = '';
+    _activeOrderId = null;
+  }}
+
+  function renderModalContent(o) {{
+    const date = o.created_at
+      ? new Date(o.created_at).toLocaleString('en-IN', {{ dateStyle:'long', timeStyle:'short' }})
+      : '';
+    const payCls = PAY_BADGE[o.payment_status] ?? 'bg-gray-100 text-gray-600';
+    const ordCls = ORD_BADGE[o.order_status]   ?? 'bg-gray-100 text-gray-600';
+    const ordLbl = ORD_LABEL[o.order_status]   ?? (o.order_status || '');
+
+    const itemRows = (o.items || []).map(i => {{
+      const sub = (parseFloat(i.price) * i.qty).toFixed(2);
+      return `<tr class="border-b border-slate-50 last:border-0">
+        <td class="py-2 pr-3 text-sm text-gray-800">${{i.name}}</td>
+        <td class="py-2 pr-3 text-sm text-center text-gray-600">${{i.qty}}</td>
+        <td class="py-2 pr-3 text-sm text-right text-gray-500">₹${{parseFloat(i.price).toFixed(2)}}</td>
+        <td class="py-2 text-sm text-right font-semibold text-gray-800">₹${{sub}}</td>
+      </tr>`;
+    }}).join('');
+
+    const shippingInfo = (o.order_status === 'shipped' || o.order_status === 'delivered') && o.carrier_name
+      ? `<div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-0.5">
+           <p class="font-semibold mb-1">📦 Shipment Info</p>
+           <p>Carrier: <strong>${{o.carrier_name}}</strong></p>
+           <p>Tracking: <strong class="font-mono">${{o.tracking_number || '—'}}</strong></p>
+         </div>`
+      : '';
+
+    let actionBtns = '';
+    if (o.payment_status === 'pending') {{
+      actionBtns += `<button onclick="doMarkPaid()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-3 py-2.5 rounded-xl transition">✓ Mark Paid</button>`;
+    }}
+    if (o.order_status === 'processing') {{
+      actionBtns += `<button onclick="showShippingForm()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-3 py-2.5 rounded-xl transition">📦 Mark Shipped</button>`;
+    }}
+    if (o.order_status === 'shipped') {{
+      actionBtns += `<button onclick="doMarkDelivered()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-3 py-2.5 rounded-xl transition">✅ Mark Delivered</button>`;
+    }}
+    if (o.order_status !== 'refund_initiated' && o.order_status !== 'delivered') {{
+      actionBtns += `<button onclick="doMarkRefund()" class="flex-1 border border-red-200 text-red-600 hover:bg-red-50 text-sm font-semibold px-3 py-2.5 rounded-xl transition">↩ Refund Initiated</button>`;
+    }}
+
+    return `
+      <div class="p-5 border-b border-slate-100 flex items-start justify-between gap-3">
+        <div>
+          <p class="font-mono font-bold text-gray-900 text-lg leading-tight">${{o.order_id}}</p>
+          <p class="text-xs text-gray-400 mt-0.5">${{date}}</p>
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            ${{badge(payCls, o.payment_status)}}
+            ${{o.order_status ? badge(ordCls, ordLbl) : ''}}
+          </div>
+        </div>
+        <button onclick="closeModal()" class="text-gray-400 hover:text-gray-700 text-2xl font-light leading-none mt-0.5 shrink-0">×</button>
+      </div>
+      <div class="p-5 space-y-5 overflow-y-auto max-h-[70vh]">
+
+        <div>
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Customer</p>
+          <p class="text-sm text-gray-800 font-medium">📱 +${{o.user_phone}}</p>
+        </div>
+
+        <div>
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Order Items</p>
+          <div class="rounded-xl border border-slate-100 overflow-hidden">
+            <table class="w-full">
+              <thead class="bg-slate-50">
+                <tr class="text-xs text-gray-400 border-b border-slate-100">
+                  <th class="px-3 py-2 text-left font-medium">Item</th>
+                  <th class="px-3 py-2 text-center font-medium">Qty</th>
+                  <th class="px-3 py-2 text-right font-medium">Unit</th>
+                  <th class="px-3 py-2 text-right font-medium">Subtotal</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-50">${{itemRows}}</tbody>
+              <tfoot class="bg-slate-50 border-t border-slate-100">
+                <tr>
+                  <td colspan="3" class="px-3 py-2.5 text-sm font-bold text-gray-600 text-right">Total</td>
+                  <td class="px-3 py-2.5 text-base font-bold text-emerald-700 text-right">₹${{parseFloat(o.total_amount).toFixed(2)}}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Delivery Address</p>
+          ${{o.delivery_address
+            ? `<p class="text-sm text-gray-700 flex gap-2"><span>📍</span><span>${{o.delivery_address}}</span></p>`
+            : '<p class="text-sm text-gray-400 italic">No address on record</p>'
+          }}
+        </div>
+
+        ${{shippingInfo}}
+
+        ${{actionBtns ? `<div>
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Actions</p>
+          <div class="flex flex-wrap gap-2" id="action-btns">${{actionBtns}}</div>
+        </div>` : ''}}
+
+        <div id="shipping-form" class="hidden p-4 bg-indigo-50 border border-indigo-200 rounded-2xl space-y-3">
+          <p class="text-xs font-semibold text-indigo-700 uppercase tracking-wider">📦 Enter Shipping Details</p>
+          <input id="sf-carrier" type="text" placeholder="Carrier name (e.g. Delhivery, DTDC, BlueDart)"
+            class="w-full border border-indigo-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white"/>
+          <input id="sf-tracking" type="text" placeholder="Tracking number"
+            class="w-full border border-indigo-200 rounded-xl px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white"/>
+          <div class="flex gap-2">
+            <button onclick="hideShippingForm()" class="flex-1 border border-indigo-200 text-indigo-600 text-sm px-4 py-2 rounded-xl hover:bg-white transition">Cancel</button>
+            <button onclick="submitShipping()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-xl transition">Save & Mark Shipped</button>
+          </div>
+        </div>
+
+      </div>`;
+  }}
+
+  function showShippingForm() {{
+    document.getElementById('shipping-form').classList.remove('hidden');
+    const ab = document.getElementById('action-btns');
+    if (ab) ab.classList.add('hidden');
+    setTimeout(() => document.getElementById('sf-carrier').focus(), 50);
+  }}
+
+  function hideShippingForm() {{
+    document.getElementById('shipping-form').classList.add('hidden');
+    const ab = document.getElementById('action-btns');
+    if (ab) ab.classList.remove('hidden');
+  }}
+
+  async function updateStatus(orderId, payload) {{
+    return await api('/orders/' + orderId + '/status', {{
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }});
+  }}
+
+  async function doMarkPaid() {{
+    try {{
+      const updated = await updateStatus(_activeOrderId, {{ status: 'paid', order_status: 'processing' }});
+      toast('Payment confirmed — order is now Processing!');
+      const idx = _orders.findIndex(o => o.order_id === _activeOrderId);
+      if (idx !== -1) Object.assign(_orders[idx], updated);
+      closeModal(); loadOrders();
+    }} catch(e) {{ toast(e.message, false); }}
+  }}
+
+  async function submitShipping() {{
+    const carrier  = document.getElementById('sf-carrier').value.trim();
+    const tracking = document.getElementById('sf-tracking').value.trim();
+    if (!carrier)  {{ toast('Enter a carrier name.', false); return; }}
+    if (!tracking) {{ toast('Enter a tracking number.', false); return; }}
+    try {{
+      const updated = await updateStatus(_activeOrderId, {{
+        order_status: 'shipped', carrier_name: carrier, tracking_number: tracking,
+      }});
+      toast('Shipped via ' + carrier + '!');
+      const idx = _orders.findIndex(o => o.order_id === _activeOrderId);
+      if (idx !== -1) Object.assign(_orders[idx], updated);
+      closeModal(); loadOrders();
+    }} catch(e) {{ toast(e.message, false); }}
+  }}
+
+  async function doMarkDelivered() {{
+    try {{
+      const updated = await updateStatus(_activeOrderId, {{ order_status: 'delivered' }});
+      toast('Order marked as Delivered!');
+      const idx = _orders.findIndex(o => o.order_id === _activeOrderId);
+      if (idx !== -1) Object.assign(_orders[idx], updated);
+      closeModal(); loadOrders();
+    }} catch(e) {{ toast(e.message, false); }}
+  }}
+
+  async function doMarkRefund() {{
+    if (!confirm('Mark this order as "Refund Initiated"? This will flag it on the finance ledger.')) return;
+    try {{
+      const updated = await updateStatus(_activeOrderId, {{ order_status: 'refund_initiated' }});
+      toast('Refund Initiated for ' + _activeOrderId);
+      const idx = _orders.findIndex(o => o.order_id === _activeOrderId);
+      if (idx !== -1) Object.assign(_orders[idx], updated);
+      closeModal(); loadOrders();
+    }} catch(e) {{ toast(e.message, false); }}
+  }}
+
+  document.addEventListener('keydown', e => {{ if (e.key === 'Escape') closeModal(); }});
 
   async function refreshAll() {{
     await Promise.all([loadProducts(), loadOrders()]);

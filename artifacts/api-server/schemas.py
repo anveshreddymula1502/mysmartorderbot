@@ -38,6 +38,13 @@ class ProductOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class OrderUpdate(BaseModel):
+    status: Optional[str] = None           # payment_status: pending | paid
+    order_status: Optional[str] = None     # new | processing | shipped | delivered | refund_initiated
+    carrier_name: Optional[str] = None
+    tracking_number: Optional[str] = None
+
+
 class OrderOut(BaseModel):
     id: int
     order_id: str
@@ -47,6 +54,9 @@ class OrderOut(BaseModel):
     payment_status: str
     merchant_id: str
     delivery_address: Optional[str] = None
+    order_status: Optional[str] = "new"
+    carrier_name: Optional[str] = None
+    tracking_number: Optional[str] = None
     created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
