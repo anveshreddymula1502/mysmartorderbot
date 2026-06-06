@@ -2,7 +2,8 @@ import os
 import csv
 import io
 import json
-from fastapi import APIRouter, Depends, File, Form, UploadFile, HTTPException
+from datetime import datetime
+from fastapi import APIRouter, Depends, File, Form, UploadFile, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 from database import get_db
@@ -34,6 +35,9 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
   <style>
     .tr-hover:hover td {{ background:#f8fafc; }}
     input[type=number]::-webkit-inner-spin-button {{ opacity:.4; }}
+    .tab-btn {{ @apply px-4 py-2 text-sm font-medium transition-colors border-b-2 }}
+    .tab-btn.active {{ @apply border-emerald-500 text-emerald-700 }}
+    .tab-btn.inactive {{ @apply border-transparent text-gray-500 hover:text-gray-700 }}
   </style>
 </head>
 <body class="bg-slate-50 min-h-screen font-sans text-gray-800">
@@ -54,6 +58,13 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
       <button onclick="refreshAll()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded-lg font-medium transition">↺ Refresh</button>
     </div>
   </div>
+
+  <!-- TAB NAVIGATION -->
+  <div class="max-w-5xl mx-auto px-6 flex gap-6 border-t border-slate-100">
+    <button onclick="switchTab('inventory')" class="tab-btn active" id="tab-inventory">📦 Inventory</button>
+    <button onclick="switchTab('orders')" class="tab-btn inactive" id="tab-orders">📋 Orders</button>
+    <button onclick="switchTab('finance')" class="tab-btn inactive" id="tab-finance">💰 Finance</button>
+  </div>
 </header>
 
 <div class="max-w-5xl mx-auto px-6 py-6 space-y-8">
@@ -63,92 +74,178 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
     <div id="toast-inner" class="px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white min-w-[220px]"></div>
   </div>
 
-  <!-- INVENTORY MANAGEMENT -->
-  <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <!-- ═══════════════════════════════════════════════════════════════════ -->
+  <!-- TAB: INVENTORY -->
+  <!-- ═══════════════════════════════════════════════════════════════════ -->
+  <div id="tab-content-inventory">
 
-    <!-- Add Product -->
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-      <div class="bg-gradient-to-r from-blue-500 to-indigo-500 px-5 py-4">
-        <h2 class="text-white font-semibold">Add Product</h2>
-        <p class="text-blue-100 text-xs mt-0.5">Add a new item to your catalog</p>
-      </div>
-      <div class="p-5 space-y-3">
-        <input id="prod-name" type="text" placeholder="Product name" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"/>
-        <div class="grid grid-cols-2 gap-3">
-          <input id="prod-price" type="number" min="0" step="0.01" placeholder="Price (Rs.)" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"/>
-          <input id="prod-stock" type="number" min="0" placeholder="Stock qty" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"/>
+    <!-- INVENTORY MANAGEMENT -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+      <!-- Add Product -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="bg-gradient-to-r from-blue-500 to-indigo-500 px-5 py-4">
+          <h2 class="text-white font-semibold">Add Product</h2>
+          <p class="text-blue-100 text-xs mt-0.5">Add a new item to your catalog</p>
         </div>
-        <button onclick="addProduct()" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition">+ Add Product</button>
-      </div>
-    </div>
-
-    <!-- CSV Upload -->
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-      <div class="bg-gradient-to-r from-violet-500 to-purple-600 px-5 py-4">
-        <h2 class="text-white font-semibold">Bulk Upload via CSV</h2>
-        <p class="text-violet-100 text-xs mt-0.5">Import your full product list at once</p>
-      </div>
-      <div class="p-5 space-y-4">
-        <label class="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-slate-200 rounded-xl cursor-pointer hover:border-violet-300 hover:bg-violet-50 transition">
-          <div class="text-center">
-            <div class="text-2xl mb-1">📄</div>
-            <p class="text-sm text-slate-500">Click to select <span class="font-medium text-violet-600">.csv file</span></p>
-            <p class="text-xs text-slate-400 mt-0.5">Columns: name, price, stock</p>
+        <div class="p-5 space-y-3">
+          <input id="prod-name" type="text" placeholder="Product name" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"/>
+          <div class="grid grid-cols-2 gap-3">
+            <input id="prod-price" type="number" min="0" step="0.01" placeholder="Price (Rs.)" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"/>
+            <input id="prod-stock" type="number" min="0" placeholder="Stock qty" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"/>
           </div>
-          <input id="csv-file" type="file" accept=".csv" class="hidden" onchange="updateFileLabel(this)"/>
-        </label>
-        <p id="csv-filename" class="text-xs text-slate-400 text-center"></p>
-        <div class="bg-slate-50 rounded-lg p-3 text-xs text-slate-500 font-mono">
-          <p class="font-semibold text-slate-600 mb-1">Format:</p>
-          <p>name,price,stock</p>
-          <p>Silk Saree,1499.00,5</p>
+          <button onclick="addProduct()" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition">+ Add Product</button>
         </div>
-        <button onclick="uploadCSV()" class="w-full bg-violet-600 hover:bg-violet-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition">↑ Import CSV</button>
+      </div>
+
+      <!-- CSV Upload -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="bg-gradient-to-r from-violet-500 to-purple-600 px-5 py-4">
+          <h2 class="text-white font-semibold">Bulk Upload via CSV</h2>
+          <p class="text-violet-100 text-xs mt-0.5">Import your full product list at once</p>
+        </div>
+        <div class="p-5 space-y-4">
+          <label class="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-slate-200 rounded-xl cursor-pointer hover:border-violet-300 hover:bg-violet-50 transition">
+            <div class="text-center">
+              <div class="text-2xl mb-1">📄</div>
+              <p class="text-sm text-slate-500">Click to select <span class="font-medium text-violet-600">.csv file</span></p>
+              <p class="text-xs text-slate-400 mt-0.5">Columns: name, price, stock</p>
+            </div>
+            <input id="csv-file" type="file" accept=".csv" class="hidden" onchange="updateFileLabel(this)"/>
+          </label>
+          <p id="csv-filename" class="text-xs text-slate-400 text-center"></p>
+          <div class="bg-slate-50 rounded-lg p-3 text-xs text-slate-500 font-mono">
+            <p class="font-semibold text-slate-600 mb-1">Format:</p>
+            <p>name,price,stock</p>
+            <p>Silk Saree,1499.00,5</p>
+          </div>
+          <button onclick="uploadCSV()" class="w-full bg-violet-600 hover:bg-violet-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition">↑ Import CSV</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRODUCTS TABLE -->
+    <section id="products-section">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-semibold text-gray-700">Your Product Catalog</h2>
+        <span id="product-count" class="text-xs text-gray-400"></span>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
+                <th class="px-5 py-3 text-left">ID</th>
+                <th class="px-5 py-3 text-left">Product</th>
+                <th class="px-5 py-3 text-right">Price</th>
+                <th class="px-5 py-3 text-center">Stock</th>
+                <th class="px-5 py-3 text-center">Remove</th>
+              </tr>
+            </thead>
+            <tbody id="product-tbody">
+              <tr><td colspan="5" class="px-5 py-8 text-center text-gray-400 text-sm">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════════════ -->
+  <!-- TAB: ORDERS -->
+  <!-- ═══════════════════════════════════════════════════════════════════ -->
+  <div id="tab-content-orders" class="hidden">
+
+    <!-- ORDERS PANEL -->
+    <section>
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="text-base font-semibold text-gray-700">Incoming Orders</h2>
+          <p class="text-xs text-gray-400 mt-0.5">Orders placed through your WhatsApp agent</p>
+        </div>
+        <span id="order-count" class="text-xs text-gray-400"></span>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div id="orders-list">
+          <div class="px-5 py-8 text-center text-gray-400 text-sm">Loading orders…</div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════════════ -->
+  <!-- TAB: FINANCE LEDGER -->
+  <!-- ═══════════════════════════════════════════════════════════════════ -->
+  <div id="tab-content-finance" class="hidden space-y-8">
+
+    <!-- FINANCE SUMMARY CARDS -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs text-gray-400 font-semibold uppercase tracking-wide mb-1">Total Revenue</p>
+        <p class="text-2xl font-bold text-emerald-700" id="total-revenue">₹0.00</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs text-gray-400 font-semibold uppercase tracking-wide mb-1">Total Refunded</p>
+        <p class="text-2xl font-bold text-red-600" id="total-refunded">₹0.00</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs text-gray-400 font-semibold uppercase tracking-wide mb-1">Pending Payments</p>
+        <p class="text-2xl font-bold text-amber-600" id="pending-payments">₹0.00</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs text-gray-400 font-semibold uppercase tracking-wide mb-1">Net Settlement</p>
+        <p class="text-2xl font-bold text-blue-700" id="net-settlement">₹0.00</p>
       </div>
     </div>
-  </section>
 
-  <!-- PRODUCTS TABLE -->
-  <section id="products-section">
-    <div class="flex items-center justify-between mb-3">
-      <h2 class="text-base font-semibold text-gray-700">Your Product Catalog</h2>
-      <span id="product-count" class="text-xs text-gray-400"></span>
+    <!-- PAYMENT MODES BREAKDOWN -->
+    <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+      <p class="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-3">Payment Modes Distribution</p>
+      <div id="payment-modes-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <!-- Populated by JS -->
+      </div>
     </div>
+
+    <!-- FILTERS -->
+    <div class="flex gap-3 flex-wrap">
+      <select id="ledger-filter-type" onchange="filterLedger()" class="bg-white border border-slate-200 text-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-400">
+        <option value="">All Transactions</option>
+        <option value="payment">Payments Only</option>
+        <option value="refund">Refunds Only</option>
+      </select>
+      <select id="ledger-filter-status" onchange="filterLedger()" class="bg-white border border-slate-200 text-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-400">
+        <option value="">All Statuses</option>
+        <option value="completed">Completed</option>
+        <option value="pending">Pending</option>
+      </select>
+      <button onclick="refreshLedger()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3 py-2 rounded-lg font-medium transition">↺ Refresh Ledger</button>
+    </div>
+
+    <!-- LEDGER TABLE -->
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
           <thead>
             <tr class="bg-slate-50 border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
-              <th class="px-5 py-3 text-left">ID</th>
-              <th class="px-5 py-3 text-left">Product</th>
-              <th class="px-5 py-3 text-right">Price</th>
-              <th class="px-5 py-3 text-center">Stock</th>
-              <th class="px-5 py-3 text-center">Remove</th>
+              <th class="px-5 py-3 text-left">Date</th>
+              <th class="px-5 py-3 text-left">Order ID</th>
+              <th class="px-5 py-3 text-left">Type</th>
+              <th class="px-5 py-3 text-left">Payment Mode</th>
+              <th class="px-5 py-3 text-left">Description</th>
+              <th class="px-5 py-3 text-right">Amount</th>
+              <th class="px-5 py-3 text-center">Status</th>
             </tr>
           </thead>
-          <tbody id="product-tbody">
-            <tr><td colspan="5" class="px-5 py-8 text-center text-gray-400 text-sm">Loading…</td></tr>
+          <tbody id="ledger-tbody">
+            <tr><td colspan="7" class="px-5 py-8 text-center text-gray-400 text-sm">Loading…</td></tr>
           </tbody>
         </table>
       </div>
     </div>
-  </section>
 
-  <!-- ORDERS PANEL -->
-  <section>
-    <div class="flex items-center justify-between mb-3">
-      <div>
-        <h2 class="text-base font-semibold text-gray-700">Incoming Orders</h2>
-        <p class="text-xs text-gray-400 mt-0.5">Orders placed through your WhatsApp agent</p>
-      </div>
-      <span id="order-count" class="text-xs text-gray-400"></span>
-    </div>
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-      <div id="orders-list">
-        <div class="px-5 py-8 text-center text-gray-400 text-sm">Loading orders…</div>
-      </div>
-    </div>
-  </section>
+  </div>
 
 </div>
 
@@ -162,6 +259,37 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
 
 <script>
   {constants}
+
+  // ── Tab Navigation ────────────────────────────────────────────────────
+
+  function switchTab(tab) {{
+    // Hide all tabs
+    document.getElementById('tab-content-inventory').classList.add('hidden');
+    document.getElementById('tab-content-orders').classList.add('hidden');
+    document.getElementById('tab-content-finance').classList.add('hidden');
+
+    // Update button styles
+    document.getElementById('tab-inventory').classList.remove('active');
+    document.getElementById('tab-orders').classList.remove('active');
+    document.getElementById('tab-finance').classList.remove('active');
+    document.getElementById('tab-inventory').classList.add('inactive');
+    document.getElementById('tab-orders').classList.add('inactive');
+    document.getElementById('tab-finance').classList.add('inactive');
+
+    // Show selected tab
+    document.getElementById('tab-content-' + tab).classList.remove('hidden');
+    document.getElementById('tab-' + tab).classList.add('active');
+    document.getElementById('tab-' + tab).classList.remove('inactive');
+
+    // Load data for the tab
+    if (tab === 'orders') {{
+      loadOrders();
+    }} else if (tab === 'finance') {{
+      loadFinanceLedger();
+    }}
+  }}
+
+  // ── API & Toast ────────────────────────────────────────────────────────
 
   async function api(path, opts = {{}}) {{
     const res = await fetch('/api' + path, {{ headers: {{'Content-Type':'application/json'}}, ...opts }});
@@ -180,9 +308,13 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
     setTimeout(() => el.classList.add('hidden'), 3500);
   }}
 
+  // ── File Upload ────────────────────────────────────────────────────────
+
   function updateFileLabel(input) {{
     document.getElementById('csv-filename').textContent = input.files.length ? '📎 ' + input.files[0].name : '';
   }}
+
+  // ── Products ───────────────────────────────────────────────────────────
 
   function stockColor(s) {{
     if (s > 5) return 'border-emerald-300 bg-emerald-50 text-emerald-800';
@@ -192,12 +324,12 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
 
   function stockControl(id, stock) {{
     return `<div class="flex items-center justify-center gap-1" id="sc-${{id}}">
-      <button onclick="adjStock(${{id}},-1)" class="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-red-50 hover:border-red-300 text-gray-600 hover:text-red-600 font-bold flex items-center justify-center transition" title="−1">−</button>
+      <button onclick="adjStock(${{id}},-1)" class="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-red-50 hover:border-red-300 text-gray-600 hover:text-red-600 font-bold flex items-center justify-center">−</button>
       <input id="si-${{id}}" type="number" min="0" value="${{stock}}"
         onchange="setStock(${{id}},this)" onkeydown="if(event.key==='Enter')this.blur()"
         class="w-14 text-center text-sm font-semibold border rounded-lg px-1 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-400 ${{stockColor(stock)}}"
         title="Type value + Enter to set"/>
-      <button onclick="adjStock(${{id}},1)" class="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-gray-600 hover:text-emerald-600 font-bold flex items-center justify-center transition" title="+1">+</button>
+      <button onclick="adjStock(${{id}},1)" class="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-gray-600 hover:text-emerald-600 font-bold flex items-center justify-center">+</button>
     </div>`;
   }}
 
@@ -295,7 +427,7 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
     }} catch(e) {{ toast('Error: ' + e.message, false); }}
   }}
 
-  // ── Orders ────────────────────────────────────────────────────────────
+  // ── Orders ──────────────────────────────────────────────────────────
 
   let _orders = [];
   let _activeOrderId = null;
@@ -303,6 +435,7 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
   const PAY_BADGE = {{
     pending: 'bg-amber-100 text-amber-700',
     paid:    'bg-emerald-100 text-emerald-700',
+    refunded: 'bg-blue-100 text-blue-700',
   }};
   const ORD_BADGE = {{
     new:              'bg-blue-100 text-blue-700',
@@ -314,6 +447,9 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
   const ORD_LABEL = {{
     new: 'New', processing: 'Processing', shipped: 'Shipped',
     delivered: 'Delivered', refund_initiated: 'Refund Initiated',
+  }};
+  const PAY_MODE = {{
+    upi: 'UPI', card: 'Card', net_banking: 'Net Banking', wallet: 'Wallet', cod: 'COD',
   }};
 
   function badge(cls, text) {{
@@ -328,6 +464,7 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
     const payCls = PAY_BADGE[o.payment_status] ?? 'bg-gray-100 text-gray-600';
     const ordCls = ORD_BADGE[o.order_status]   ?? 'bg-gray-100 text-gray-600';
     const ordLbl = ORD_LABEL[o.order_status]   ?? (o.order_status || '');
+    const modeLbl = PAY_MODE[o.payment_mode] || o.payment_mode || 'UPI';
     return `
       <div class="px-5 py-4 border-b border-slate-50 last:border-0 hover:bg-emerald-50/40 cursor-pointer transition-colors group"
            onclick="openModal('${{o.order_id}}')">
@@ -337,6 +474,7 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
               <span class="font-mono font-semibold text-sm text-gray-800 group-hover:text-emerald-700 transition-colors">${{o.order_id}}</span>
               ${{badge(payCls, o.payment_status)}}
               ${{o.order_status ? badge(ordCls, ordLbl) : ''}}
+              <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono">${{modeLbl}}</span>
             </div>
             <p class="text-xs text-gray-500">📱 +${{o.user_phone}} · ${{date}}</p>
             <p class="text-xs text-gray-400 mt-0.5 truncate">🛒 ${{items}}</p>
@@ -351,7 +489,7 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
 
   async function loadOrders() {{
     try {{
-      const orders = await api('/orders/?merchant_id=' + encodeURIComponent(MERCHANT_ID));
+      const orders = await api('/admin/finance/orders/' + encodeURIComponent(MERCHANT_ID));
       _orders = orders.sort((a, b) => b.id - a.id);
       document.getElementById('order-count').textContent = _orders.length + ' order(s)';
       const list = document.getElementById('orders-list');
@@ -394,6 +532,7 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
     const payCls = PAY_BADGE[o.payment_status] ?? 'bg-gray-100 text-gray-600';
     const ordCls = ORD_BADGE[o.order_status]   ?? 'bg-gray-100 text-gray-600';
     const ordLbl = ORD_LABEL[o.order_status]   ?? (o.order_status || '');
+    const modeLbl = PAY_MODE[o.payment_mode] || o.payment_mode || 'UPI';
 
     const itemRows = (o.items || []).map(i => {{
       const sub = (parseFloat(i.price) * i.qty).toFixed(2);
@@ -435,6 +574,7 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
           <div class="flex flex-wrap gap-1.5 mt-2">
             ${{badge(payCls, o.payment_status)}}
             ${{o.order_status ? badge(ordCls, ordLbl) : ''}}
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono">${{modeLbl}}</span>
           </div>
         </div>
         <button onclick="closeModal()" class="text-gray-400 hover:text-gray-700 text-2xl font-light leading-none mt-0.5 shrink-0">×</button>
@@ -444,6 +584,13 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
         <div>
           <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Customer</p>
           <p class="text-sm text-gray-800 font-medium">📱 +${{o.user_phone}}</p>
+        </div>
+
+        <div>
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Payment Info</p>
+          <p class="text-sm text-gray-700"><strong>Mode:</strong> ${{modeLbl}}</p>
+          <p class="text-sm text-gray-700"><strong>Status:</strong> ${{o.payment_status === 'pending' ? '⏳ Awaiting Payment' : '✓ Paid'}}</p>
+          ${{o.paid_at ? `<p class="text-xs text-gray-500">Paid: ${{new Date(o.paid_at).toLocaleString('en-IN')}}</p>` : ''}}
         </div>
 
         <div>
@@ -566,17 +713,98 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
     }} catch(e) {{ toast(e.message, false); }}
   }}
 
+  // ── Finance Ledger ──────────────────────────────────────────────────
+
+  function formatPaymentMode(mode) {{
+    const modes = {{
+      'upi': '💳 UPI',
+      'card': '🏦 Card',
+      'net_banking': '🏛️ Net Banking',
+      'wallet': '📱 Wallet',
+      'cod': '🚚 COD',
+      'bank_transfer': '🔄 Bank Transfer',
+    }};
+    return modes[mode] || mode;
+  }}
+
+  async function loadFinanceLedger() {{
+    try {{
+      const response = await api('/admin/finance/ledger/' + encodeURIComponent(MERCHANT_ID));
+      const {{ summary, entries }} = response;
+
+      // Update summary cards
+      document.getElementById('total-revenue').textContent = '₹' + parseFloat(summary.total_revenue).toFixed(2);
+      document.getElementById('total-refunded').textContent = '₹' + parseFloat(summary.total_refunded).toFixed(2);
+      document.getElementById('pending-payments').textContent = '₹' + parseFloat(summary.pending_payments).toFixed(2);
+      document.getElementById('net-settlement').textContent = '₹' + parseFloat(summary.net_settlement).toFixed(2);
+
+      // Payment modes breakdown
+      const modesGrid = document.getElementById('payment-modes-grid');
+      if (Object.keys(summary.payment_modes).length) {{
+        modesGrid.innerHTML = Object.entries(summary.payment_modes)
+          .map(([mode, amount]) => `
+            <div class="bg-slate-50 rounded-lg p-3 border border-slate-100 text-center">
+              <p class="text-xs text-gray-500 mb-1">${{formatPaymentMode(mode)}}</p>
+              <p class="text-sm font-bold text-gray-800">₹${{parseFloat(amount).toFixed(2)}}</p>
+            </div>
+          `).join('');
+      }} else {{
+        modesGrid.innerHTML = '<p class="text-xs text-gray-400 col-span-full text-center">No payment data yet</p>';
+      }}
+
+      // Ledger table
+      const tbody = document.getElementById('ledger-tbody');
+      if (!entries.length) {{
+        tbody.innerHTML = '<tr><td colspan="7" class="px-5 py-8 text-center text-gray-400 text-sm">No transactions yet</td></tr>';
+        return;
+      }}
+
+      tbody.innerHTML = entries.map(e => {{
+        const date = new Date(e.created_at).toLocaleString('en-IN', {{ dateStyle: 'medium', timeStyle: 'short' }});
+        const typeBadge = e.transaction_type === 'payment'
+          ? '<span class="px-2 py-1 rounded-full text-xs bg-emerald-100 text-emerald-700 font-medium">💰 Payment</span>'
+          : '<span class="px-2 py-1 rounded-full text-xs bg-red-100 text-red-700 font-medium">↩️ Refund</span>';
+        const statusBadge = e.status === 'completed'
+          ? '<span class="px-2 py-1 rounded-full text-xs bg-green-100 text-green-700 font-medium">✓ Completed</span>'
+          : '<span class="px-2 py-1 rounded-full text-xs bg-amber-100 text-amber-700 font-medium">⏳ Pending</span>';
+
+        return `
+          <tr class="border-b border-slate-50 last:border-0 hover:bg-slate-50 transition">
+            <td class="px-5 py-3 text-xs text-gray-600">${{date}}</td>
+            <td class="px-5 py-3 text-xs font-mono text-gray-500">${{e.order_id || '—'}}</td>
+            <td class="px-5 py-3">${{typeBadge}}</td>
+            <td class="px-5 py-3 text-xs font-medium text-gray-700">${{formatPaymentMode(e.payment_mode) || '—'}}</td>
+            <td class="px-5 py-3 text-xs text-gray-600">${{e.description}}</td>
+            <td class="px-5 py-3 text-right font-bold ${{e.transaction_type === 'payment' ? 'text-emerald-700' : 'text-red-600'}}">
+              ${{e.transaction_type === 'payment' ? '+' : '−'}}₹${{parseFloat(e.amount).toFixed(2)}}
+            </td>
+            <td class="px-5 py-3 text-center">${{statusBadge}}</td>
+          </tr>
+        `;
+      }}).join('');
+    }} catch (e) {{
+      toast('Failed to load ledger: ' + e.message, false);
+    }}
+  }}
+
+  async function filterLedger() {{
+    await loadFinanceLedger();
+  }}
+
+  async function refreshLedger() {{
+    await loadFinanceLedger();
+  }}
+
   document.addEventListener('keydown', e => {{ if (e.key === 'Escape') closeModal(); }});
 
   async function refreshAll() {{
-    await Promise.all([loadProducts(), loadOrders()]);
+    await Promise.all([loadProducts(), loadOrders(), loadFinanceLedger()]);
   }}
 
   refreshAll();
 </script>
 </body>
 </html>"""
-
 
 # ============================================================================
 # SUPER-ADMIN HUB  —  /api/super-admin/root-control?key=SECRET
@@ -826,11 +1054,11 @@ SUPER_ADMIN_HTML = """<!DOCTYPE html>
 
   function stockControl(id, stock) {
     return `<div class="flex items-center justify-center gap-1" id="sc-${id}">
-      <button onclick="adjStock(${id},-1)" class="w-7 h-7 rounded-lg border border-slate-600 bg-slate-800 hover:bg-red-900 hover:border-red-500 text-slate-300 hover:text-red-400 font-bold flex items-center justify-center transition">−</button>
+      <button onclick="adjStock(${id},-1)" class="w-7 h-7 rounded-lg border border-slate-600 bg-slate-800 hover:bg-red-900 hover:border-red-500 text-slate-300 hover:text-red-400 font-bold flex items-center justify-center">−</button>
       <input id="si-${id}" type="number" min="0" value="${stock}"
         onchange="setStock(${id},this)" onkeydown="if(event.key==='Enter')this.blur()"
         class="w-14 text-center text-sm font-semibold border rounded-lg px-1 py-1 bg-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 ${stockColor(stock)}"/>
-      <button onclick="adjStock(${id},1)" class="w-7 h-7 rounded-lg border border-slate-600 bg-slate-800 hover:bg-emerald-900 hover:border-emerald-500 text-slate-300 hover:text-emerald-400 font-bold flex items-center justify-center transition">+</button>
+      <button onclick="adjStock(${id},1)" class="w-7 h-7 rounded-lg border border-slate-600 bg-slate-800 hover:bg-emerald-900 hover:border-emerald-500 text-slate-300 hover:text-emerald-400 font-bold flex items-center justify-center">+</button>
     </div>`;
   }
 
@@ -1057,7 +1285,6 @@ SUPER_ADMIN_HTML = """<!DOCTYPE html>
 </body>
 </html>"""
 
-
 # ============================================================================
 # Routes
 # ============================================================================
@@ -1080,6 +1307,7 @@ def merchant_dashboard(phone_number_id: str, db: Session = Depends(get_db)):
 
 @router.get("/super-admin/root-control", response_class=HTMLResponse, include_in_schema=False)
 def super_admin_hub(key: str = ""):
+    """Super-admin dashboard with global merchant and inventory management."""
     secret = os.getenv("ADMIN_SECRET_KEY", "")
     if not secret:
         return HTMLResponse(
@@ -1098,6 +1326,220 @@ def super_admin_hub(key: str = ""):
             status_code=403,
         )
     return HTMLResponse(content=SUPER_ADMIN_HTML)
+
+
+# ============================================================================
+# Finance Ledger API Endpoints
+# ============================================================================
+
+@router.get("/admin/finance/ledger/{merchant_id}")
+def get_finance_ledger(
+    merchant_id: str,
+    db: Session = Depends(get_db),
+    transaction_type: str | None = Query(None),
+    status: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    """Get complete finance ledger for a merchant."""
+    merchant = db.query(models.Merchant).filter(
+        models.Merchant.phone_number_id == merchant_id
+    ).first()
+    if not merchant:
+        raise HTTPException(status_code=404, detail=f"Merchant '{merchant_id}' not found")
+
+    query = db.query(models.FinanceLedger).filter(
+        models.FinanceLedger.merchant_id == merchant_id
+    )
+
+    if transaction_type:
+        query = query.filter(models.FinanceLedger.transaction_type == transaction_type)
+    if status:
+        query = query.filter(models.FinanceLedger.status == status)
+
+    entries = query.order_by(models.FinanceLedger.created_at.desc()).offset(offset).limit(limit).all()
+
+    all_entries = db.query(models.FinanceLedger).filter(
+        models.FinanceLedger.merchant_id == merchant_id
+    ).all()
+
+    total_revenue = sum(
+        float(e.amount) for e in all_entries 
+        if e.transaction_type == "payment" and e.status == "completed"
+    )
+    total_refunded = sum(
+        float(e.amount) for e in all_entries 
+        if e.transaction_type == "refund" and e.status == "completed"
+    )
+    pending_payments = sum(
+        float(e.amount) for e in all_entries 
+        if e.transaction_type == "payment" and e.status == "pending"
+    )
+    
+    payment_modes = {}
+    for entry in all_entries:
+        if entry.payment_mode and entry.transaction_type == "payment" and entry.status == "completed":
+            payment_modes[entry.payment_mode] = payment_modes.get(entry.payment_mode, 0) + float(entry.amount)
+
+    refund_count = len([e for e in all_entries if e.transaction_type == "refund"])
+
+    summary = {
+        "total_revenue": f"{total_revenue:.2f}",
+        "total_refunded": f"{total_refunded:.2f}",
+        "pending_payments": f"{pending_payments:.2f}",
+        "net_settlement": f"{total_revenue - total_refunded:.2f}",
+        "transaction_count": len(entries),
+        "refund_count": refund_count,
+        "payment_modes": payment_modes,
+    }
+
+    return {
+        "summary": summary,
+        "entries": [
+            {
+                "id": e.id,
+                "merchant_id": e.merchant_id,
+                "order_id": e.order_id,
+                "transaction_type": e.transaction_type,
+                "description": e.description,
+                "amount": str(e.amount),
+                "payment_mode": e.payment_mode,
+                "status": e.status,
+                "reference_id": e.reference_id,
+                "created_at": e.created_at,
+                "processed_at": e.processed_at,
+            }
+            for e in entries
+        ],
+        "period": "all-time",
+    }
+
+
+@router.get("/admin/finance/orders/{merchant_id}")
+def get_merchant_orders_with_payments(
+    merchant_id: str,
+    db: Session = Depends(get_db),
+):
+    """Get all orders for a merchant with payment mode and financial status."""
+    merchant = db.query(models.Merchant).filter(
+        models.Merchant.phone_number_id == merchant_id
+    ).first()
+    if not merchant:
+        raise HTTPException(status_code=404, detail=f"Merchant '{merchant_id}' not found")
+
+    orders = db.query(models.Order).filter(
+        models.Order.merchant_id == merchant_id
+    ).order_by(models.Order.created_at.desc()).all()
+
+    return [
+        {
+            "id": o.id,
+            "order_id": o.order_id,
+            "user_phone": o.user_phone,
+            "items": o.items,
+            "total_amount": str(o.total_amount),
+            "payment_status": o.payment_status,
+            "payment_mode": o.payment_mode,
+            "order_status": o.order_status,
+            "delivery_address": o.delivery_address,
+            "carrier_name": o.carrier_name,
+            "tracking_number": o.tracking_number,
+            "paid_at": o.paid_at,
+            "created_at": o.created_at,
+        }
+        for o in orders
+    ]
+
+
+# ============================================================================
+# Order Status Update with Finance Ledger Integration
+# ============================================================================
+
+@router.patch("/orders/{order_id}/status", tags=["orders"])
+def update_order_status(
+    order_id: str,
+    db: Session = Depends(get_db),
+    status: str | None = None,
+    order_status: str | None = None,
+    payment_mode: str | None = None,
+    carrier_name: str | None = None,
+    tracking_number: str | None = None,
+    refund_reason: str | None = None,
+):
+    """Update order status and automatically create finance ledger entries."""
+    order = db.query(models.Order).filter(models.Order.order_id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail=f"Order '{order_id}' not found")
+
+    # Update payment status and create ledger entry if marked as paid
+    if status == "paid":
+        order.payment_status = "paid"
+        order.paid_at = datetime.utcnow()
+        
+        # Create revenue entry in ledger
+        ledger_entry = models.FinanceLedger(
+            merchant_id=order.merchant_id,
+            order_id=order.order_id,
+            transaction_type="payment",
+            description=f"Payment received for order {order.order_id}",
+            amount=order.total_amount,
+            payment_mode=order.payment_mode,
+            status="completed",
+            processed_at=datetime.utcnow(),
+        )
+        db.add(ledger_entry)
+
+    # Update order status
+    if order_status:
+        order.order_status = order_status
+
+        # If refund initiated, create ledger entry
+        if order_status == "refund_initiated":
+            refund_amt = order.total_amount
+            order.refund_amount = refund_amt
+            order.refund_reason = refund_reason or "Customer requested refund"
+            
+            refund_entry = models.FinanceLedger(
+                merchant_id=order.merchant_id,
+                order_id=order.order_id,
+                transaction_type="refund",
+                description=f"Refund initiated for order {order.order_id}: {order.refund_reason}",
+                amount=refund_amt,
+                payment_mode=order.payment_mode,
+                status="pending",
+            )
+            db.add(refund_entry)
+
+        # If refund completed
+        if order_status == "refund_completed":
+            order.payment_status = "refunded"
+            
+            refund_entry = db.query(models.FinanceLedger).filter(
+                models.FinanceLedger.order_id == order.order_id,
+                models.FinanceLedger.transaction_type == "refund",
+            ).first()
+            if refund_entry:
+                refund_entry.status = "completed"
+                refund_entry.processed_at = datetime.utcnow()
+
+    # Update shipping info
+    if carrier_name:
+        order.carrier_name = carrier_name
+    if tracking_number:
+        order.tracking_number = tracking_number
+
+    db.commit()
+    db.refresh(order)
+
+    return {
+        "order_id": order.order_id,
+        "payment_status": order.payment_status,
+        "order_status": order.order_status,
+        "carrier_name": order.carrier_name,
+        "tracking_number": order.tracking_number,
+        "total_amount": str(order.total_amount),
+        "paid_at": order.paid_at,
+    }
 
 
 # ============================================================================
