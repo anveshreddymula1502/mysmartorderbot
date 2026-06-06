@@ -40,6 +40,7 @@ class Order(Base):
     total_amount = Column(Numeric(10, 2), nullable=False)
     payment_status = Column(String(20), default="pending")
     merchant_id = Column(String(50), ForeignKey("merchants.phone_number_id", ondelete="CASCADE"), nullable=False)
+    delivery_address = Column(String(500), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
     merchant = relationship("Merchant", back_populates="orders")

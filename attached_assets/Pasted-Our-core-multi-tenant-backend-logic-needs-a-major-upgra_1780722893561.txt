@@ -1,0 +1,26 @@
+Our core multi-tenant backend logic needs a major upgrade to implement strict security isolation and an enhanced checkout flow. Please update our database models, FastAPI backend routes, and HTML templates based on the following requirements:
+
+1. Strict Multi-Tenant Separation & Path Slugs
+Remove the Universal Dropdown: Completely eliminate the universal merchant selector dropdown from any public or merchant-accessible view.
+
+Secure Dynamic Slugs: Modify the merchant-facing dashboard route pattern so a merchant can only see their store via their unique identifier: /admin/{merchant_phone_number_id}/dashboard.
+
+Backend Query Isolation: When this dynamic path is triggered, the FastAPI backend must strictly filter the database using only that path parameter. The interface rendered must only display, insert, or modify inventory rows belonging to that specific merchant_id.
+
+2. The Private Super-Admin Master Hub
+Root Control Path: Create a completely separate, highly restricted web route at /super-admin/root-control.
+
+Secure Password Protection: Protect this endpoint using a query parameter verification check mapped to an environment variable (ADMIN_SECRET_KEY) stored safely in our secrets panel (e.g., /super-admin/root-control?key=YOUR_SECRET_KEY).
+
+Global Settings Management: This master dashboard is now the only location allowed to display the complete global registry table tracking all active merchants, and host the master profile edit modals (to change UPI VPAs, store names, or WABA IDs).
+
+3. Address Capture Integration (Enhanced Checkout Loop)
+Update the Orders Database: Modify our orders table architecture to include a new text column: delivery_address (VARCHAR, Not Null).
+
+Update the Chatbot Agent Workflow State: Modify our incoming WhatsApp webhook logic (POST /webhook) to execute a 2-step checkout conversational script:
+
+When a user states they want to buy a product, the agent must check if it's in stock, lock the price, and explicitly reply asking: "Please reply with your full delivery address, including pin code."
+
+The engine must save this step into our conversation state tracking database. When the user replies with their text address, the agent captures that text, commits it into the delivery_address column of the current pending order row, and only then fires the dynamic, clickable UPI payment link (upi://pay?...) containing the locked price and order details.
+
+Please generate the updated Python database code, the FastAPI path endpoint definitions, and clean HTML/Tailwind web views for both the isolated merchant dashboard and the super-admin hub!

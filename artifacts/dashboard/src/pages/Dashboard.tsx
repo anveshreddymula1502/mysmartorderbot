@@ -17,6 +17,7 @@ type Order = {
   total_amount: number;
   payment_status: string;
   merchant_id: string;
+  delivery_address?: string;
   created_at: string;
 };
 type ChatMessage = { from: "customer" | "agent"; text: string; time: string };

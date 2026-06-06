@@ -46,6 +46,7 @@ class OrderOut(BaseModel):
     total_amount: float
     payment_status: str
     merchant_id: str
+    delivery_address: Optional[str] = None
     created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
