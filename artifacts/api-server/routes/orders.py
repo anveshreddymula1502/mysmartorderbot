@@ -85,35 +85,16 @@ def update_order_status(
         if update.status == "paid" and order.order_status in ("new", None):
             order.order_status = "processing"
 
-    # ── Return acknowledgment workflow ───────────────────────────────────────
-    # NEW: Merchant acknowledges that the returned product was received
-    if update.return_received is True:
-        if order.order_status not in ("return_requested",):
-            raise HTTPException(
-                status_code=400,
-                detail="Return can only be acknowledged when status is 'return_requested'",
-            )
-        order.order_status = "return_received"
-        order.return_received_at = datetime.utcnow()
-
     # ── Order lifecycle status ───────────────────────────────────────────────
     if update.order_status is not None:
-        # Prevent refund initiation without return acknowledgment
-        if update.order_status == "refund_initiated":
-            # Check if this order went through return workflow
-            if order.order_status != "return_received":
-                raise HTTPException(
-                    status_code=400,
-                    detail="Refund can only be initiated after return is acknowledged. "
-                           "Please mark 'Return Received' first.",
-                )
+        order.order_status = update.order_status
 
+        # If refund initiated, create ledger entry
+        if update.order_status == "refund_initiated":
             refund_amt = order.total_amount
             order.refund_amount = refund_amt
             order.refund_reason = getattr(update, 'refund_reason', None) or "Customer requested refund"
-            order.refund_initiated_at = datetime.utcnow()
 
-            # Create refund entry in ledger
             refund_entry = models.FinanceLedger(
                 merchant_id=order.merchant_id,
                 order_id=order.order_id,
@@ -124,12 +105,10 @@ def update_order_status(
                 status="pending",
             )
             db.add(refund_entry)
-            order.order_status = update.order_status
 
         # If refund completed
-        elif update.order_status == "refund_completed":
+        if update.order_status == "refund_completed":
             order.payment_status = "refunded"
-            order.refund_completed_at = datetime.utcnow()
 
             refund_entry = db.query(models.FinanceLedger).filter(
                 models.FinanceLedger.order_id == order.order_id,
@@ -138,11 +117,6 @@ def update_order_status(
             if refund_entry:
                 refund_entry.status = "completed"
                 refund_entry.processed_at = datetime.utcnow()
-
-            order.order_status = update.order_status
-
-        else:
-            order.order_status = update.order_status
 
     # ── Shipping details ────────────────────────────────────────────────
     if update.carrier_name is not None:
@@ -153,4 +127,3 @@ def update_order_status(
     db.commit()
     db.refresh(order)
     return order
-
