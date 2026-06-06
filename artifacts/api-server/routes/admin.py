@@ -51,7 +51,7 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
         <p class="text-xs text-gray-400">UPI VPA</p>
         <p class="text-xs font-mono font-semibold text-emerald-700">{merchant.upi_vpa}</p>
       </div>
-      <button onclick="loadProducts()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded-lg font-medium transition">↺ Refresh</button>
+      <button onclick="refreshAll()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded-lg font-medium transition">↺ Refresh</button>
     </div>
   </div>
 </header>
@@ -109,7 +109,7 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
   </section>
 
   <!-- PRODUCTS TABLE -->
-  <section>
+  <section id="products-section">
     <div class="flex items-center justify-between mb-3">
       <h2 class="text-base font-semibold text-gray-700">Your Product Catalog</h2>
       <span id="product-count" class="text-xs text-gray-400"></span>
@@ -130,6 +130,22 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
             <tr><td colspan="5" class="px-5 py-8 text-center text-gray-400 text-sm">Loading…</td></tr>
           </tbody>
         </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ORDERS PANEL -->
+  <section>
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <h2 class="text-base font-semibold text-gray-700">Incoming Orders</h2>
+        <p class="text-xs text-gray-400 mt-0.5">Orders placed through your WhatsApp agent</p>
+      </div>
+      <span id="order-count" class="text-xs text-gray-400"></span>
+    </div>
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div id="orders-list">
+        <div class="px-5 py-8 text-center text-gray-400 text-sm">Loading orders…</div>
       </div>
     </div>
   </section>
@@ -271,7 +287,101 @@ def _merchant_dashboard_html(merchant: models.Merchant) -> str:
     }} catch(e) {{ toast('Error: ' + e.message, false); }}
   }}
 
-  loadProducts();
+  // ── Orders ────────────────────────────────────────────────────────────
+
+  const STATUS_STYLES = {{
+    pending:   'bg-amber-100 text-amber-700',
+    paid:      'bg-emerald-100 text-emerald-700',
+    cancelled: 'bg-red-100 text-red-600',
+  }};
+
+  function orderCard(o) {{
+    const statusCls = STATUS_STYLES[o.payment_status] ?? 'bg-gray-100 text-gray-600';
+    const items = (o.items || []).map(i => `${{i.qty}}× ${{i.name}}`).join(', ');
+    const date  = o.created_at
+      ? new Date(o.created_at).toLocaleString('en-IN', {{ dateStyle:'medium', timeStyle:'short' }})
+      : '';
+    const addrHtml = o.delivery_address
+      ? `<p class="mt-1.5 text-xs text-gray-500 flex items-start gap-1">
+           <span class="mt-px">📍</span>
+           <span>${{o.delivery_address}}</span>
+         </p>`
+      : '<p class="mt-1 text-xs text-gray-400 italic">No delivery address</p>';
+    const markPaidBtn = o.payment_status === 'pending'
+      ? `<button onclick="markPaid('${{o.order_id}}')"
+           class="text-xs border border-emerald-300 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-50 transition font-medium">
+           ✓ Mark Paid
+         </button>`
+      : '';
+
+    return `
+      <div class="px-5 py-4 border-b border-slate-50 last:border-0 hover:bg-slate-50 transition" id="order-${{o.order_id}}">
+        <div class="flex items-start justify-between gap-4 flex-wrap">
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-mono font-semibold text-gray-800 text-sm">${{o.order_id}}</span>
+              <span class="text-xs px-2 py-0.5 rounded-full font-medium ${{statusCls}}">${{o.payment_status}}</span>
+            </div>
+            <p class="text-xs text-gray-500 mt-1">📱 +${{o.user_phone}} · ${{date}}</p>
+            <p class="mt-1.5 text-xs text-gray-600">🛒 ${{items}}</p>
+            ${{addrHtml}}
+          </div>
+          <div class="text-right flex-shrink-0 flex flex-col items-end gap-2">
+            <p class="font-bold text-gray-800 text-base">₹${{parseFloat(o.total_amount).toFixed(2)}}</p>
+            ${{markPaidBtn}}
+          </div>
+        </div>
+      </div>`;
+  }}
+
+  async function loadOrders() {{
+    try {{
+      const orders = await api('/orders/?merchant_id=' + encodeURIComponent(MERCHANT_ID));
+      const sorted = orders.sort((a,b) => b.id - a.id);
+      document.getElementById('order-count').textContent = sorted.length + ' order(s)';
+      const list = document.getElementById('orders-list');
+      if (!sorted.length) {{
+        list.innerHTML = `
+          <div class="px-5 py-10 text-center">
+            <div class="text-3xl mb-2">📬</div>
+            <p class="text-gray-400 text-sm">No orders yet. Share your WhatsApp number to start receiving orders!</p>
+          </div>`;
+        return;
+      }}
+      list.innerHTML = sorted.map(orderCard).join('');
+    }} catch(e) {{
+      toast('Could not load orders: ' + e.message, false);
+    }}
+  }}
+
+  async function markPaid(orderId) {{
+    try {{
+      await api('/orders/' + orderId + '/status', {{
+        method: 'PATCH',
+        body: JSON.stringify({{ status: 'paid' }}),
+      }});
+      toast('Order ' + orderId + ' marked as paid!');
+      // Optimistic UI: swap the card row immediately
+      const card = document.getElementById('order-' + orderId);
+      if (card) {{
+        card.querySelector('span.rounded-full').textContent = 'paid';
+        card.querySelector('span.rounded-full').className = 'text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700';
+        const btn = card.querySelector('button');
+        if (btn) btn.remove();
+        // Flash green
+        card.style.background = '#f0fdf4';
+        setTimeout(() => {{ card.style.background = ''; }}, 800);
+      }}
+    }} catch(e) {{
+      toast('Error: ' + e.message, false);
+    }}
+  }}
+
+  async function refreshAll() {{
+    await Promise.all([loadProducts(), loadOrders()]);
+  }}
+
+  refreshAll();
 </script>
 </body>
 </html>"""
