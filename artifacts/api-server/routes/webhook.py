@@ -174,7 +174,8 @@ def parse_and_respond(body: str, merchant_id: str, user_phone: str, db: Session)
             for i in items_snapshot
         )
         return (
-            f"✅ Order confirmed!\n\n"
+            f"✅ Hooray!!\n"
+            f"Please complete the payment to confirm your order\n"
             f"{cart_lines}\n\n"
             f"Total: Rs.{pending_total:.2f}\n"
             f"Order ID: {order_id}\n"
@@ -222,10 +223,10 @@ def parse_and_respond(body: str, merchant_id: str, user_phone: str, db: Session)
             for i in session["pending_cart"]
         )
         return (
-            f"🛒 Almost there! Your order:\n\n"
+            f"🛒 Almost there! Below is the cart summary:\n"
             f"{cart_lines}\n\n"
             f"Total: Rs.{total:.2f}\n\n"
-            f"📍 Please reply with your *full delivery address*, including PIN code, to confirm."
+            f"📍 Please reply with your *full delivery address*, including PIN code, to proceed with payment."
         )
 
     # ── 5. Awaiting quantity ──────────────────────────────────────────────
